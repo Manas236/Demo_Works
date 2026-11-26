@@ -8072,6 +8072,82 @@ one automatic.
 >
 > **The gate is not lifted and this is not a precedent.**
 
+> ### ⚠ AUTHORISATION — 26 November 2026, prod hotfix — QUANTITY ABOVE THE BOQ ON EVERY PATH, THE BOQ RUNNING ACCOUNT FOR RECEIPTS, AND EVERY TAX INVOICE VISIBLE
+>
+> **A new block, not an amendment.** The **ninety-second** occasion, built in
+> the prod repo on `samruddhi-prod`, on top of `e1ac14f`, committed locally
+> and **not pushed**.
+>
+> **The client call, 26 November 2026 (accounts staff, Marathi, translated):**
+>
+> 1. *"If the BOQ has 10 and we took 12, billing for 12 should happen against
+>    the same BOQ."*
+> 2. *"Against an RA we only get the option 'party paid against this RA'. We
+>    get payments that are extra, less, more. If excess shows in minus that's
+>    fine, but it must get added into the next bill. It doesn't."*
+> 3. *"Tax invoices made against RA bills are not visible anywhere: not in the
+>    project, not in the RA bill, not on the dashboard. The create option
+>    shows, but after creating I can't see how many tax invoices a project
+>    has."*
+>
+> **Fix 1, quantity above the BOQ** (the eighty-first block's rule, carried to
+> the paths it had not reached). Diagnosed first, 12 against 10, on ten paths
+> (`tests/test_hotfix_excess_paths.py`). Before: the measurement sheet refused
+> outright (hard block), an RA from a measurement saved silently with no
+> excess record, and the two delivery-challan paths saved silently. After:
+> every billing and delivery path (DC from BOQ, DC from PO, measurement, RA
+> from DC, RA from measurement, RA direct, RA Supply & Installation, TI from
+> BOQ) saves above the BOQ quantity **only with a reason**, keeps the
+> `excess_lines` / `excess_reason` snapshot on the document, shows the amber
+> band on screen only, and prints nothing new. An RA raised from an excess
+> challan or sheet prefills the reason from the source, still editable and
+> still required. The measurement cap on installation and "not in the
+> schedule" stay hard. The dashboard's claimed bar reads over 100% honestly.
+>
+> **Fix 2, the BOQ running account.** A receipt is recorded against the BOQ
+> (the whole revision chain), optionally tagged to one RA bill, with type
+> (Against bills / Advance / Retention release), TDS, retention held and an
+> other deduction (its note required). Billed = issued, not cancelled RA bills
+> (round-off included) plus tax invoices carrying a stored `boq_id`; Credited
+> = amount + TDS + retention + other + A5 write-off for every receipt that is
+> not a release; Outstanding = Billed − Credited, a negative figure named
+> "Excess received". A new RA bill snapshots that outstanding
+> (`balance_model: "boq_account"`) and prints, below the grand total and
+> outside the tax block, "Previous balance outstanding" or "Less: excess
+> received earlier", then "Net receivable"; a nil balance prints nothing. A
+> draft has **Refresh balance** (edit-logged). **Every existing bill prints
+> byte-identically** (measured on live). Record payment from the BOQ, project
+> and RA views; a statement of account per BOQ. Existing receipts migrated
+> through `tools/migrate_receipts_boq_account.py` (fields added, amounts
+> untouched, balances checked against the pre-change capture to the paisa).
+>
+> **Fix 3, every tax invoice visible.** `tilist.py`, a read module nothing
+> imports: one list of every tax invoice (`invoice.py` records, RA bills with
+> their own TI number, merged RA tax invoices), each once; cancelled struck
+> through and out of the totals. A panel on the project page, the TI number
+> and the merged TI on `/ra/view`, and a dashboard card behind `invoice.view`.
+>
+> **Routes added, under EXISTING permissions:** `/ra/refresh-balance/<id>`
+> (`ra.edit`), `/receipt/statement` (`receipt.view`), `/tax-invoices/`
+> (`invoice.view`). No permission minted. **No Phase 3 item's state changed.**
+>
+> **Judgement calls, declared:**
+> 1. **The proforma and the Product Inquiry from a BOQ are unchanged**; neither
+>    bills against the BOQ quantity.
+> 2. **A delivery challan above the BOQ now needs a reason** (it was
+>    warn-and-save). The call asked for one rule on every path.
+> 3. **A5's write-off is kept**, and counts as a credit beside the new
+>    deductions.
+> 4. **RA Supply & Installation carries the balance on the supply leg only**,
+>    and the merged print shows it once against the merged total.
+> 5. **Drift is shown on a draft only**; an issued bill said what it said, and
+>    the statement of account is where the live position is.
+> 6. **A draft RA bill is not billed** on the account; it has not gone out.
+> 7. **A tax invoice is billed when it carries a stored `boq_id`**: the ones
+>    raised from a BOQ and the ones raised from a BOQ-raised proforma.
+>
+> **The gate is not lifted and this is not a precedent.**
+
 The queue lives in [STATE.md](STATE.md). This file feeds it; it is not it.
 
 Phase 3 scope lives in [CLIENT_CHANGES-2.md](CLIENT_CHANGES-2.md). This file is
