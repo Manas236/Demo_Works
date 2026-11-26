@@ -120,6 +120,7 @@ import pipeline as P
 import formdraft as FD  # an unsaved form survives Back — Resume / Discard (31 Oct 2026)
 import series as SER   # the document-number FLOOR and the one scan per series (25 Sep 2026)
 import docnum as DN    # the typed number, forward only (31 Oct 2026, §0 64th, Part 3)
+import boqexcess as BX  # above the BOQ quantity, with a reason — the leaf (26 Nov 2026)
 from chrome import BASE_STYLES, TABLE_FIT_STYLES, _nav
 from store import STORE
 
@@ -146,7 +147,16 @@ measurement_bp = Blueprint("measurement", __name__, url_prefix="/measurement")
 #   the precedent this follows, not the challan.
 #
 # ⚠ **This rule is OURS.** CC-2's C2 says nothing about a ceiling of any kind.
-BLOCK_OVER_MEASUREMENT = True
+BLOCK_OVER_MEASUREMENT = False
+# ⚠ **False from 26 November 2026, CLIENT_CHANGES.md §0 ninety-second block
+#   (prod hotfix): a sheet may measure ABOVE the BOQ quantity with ONE REASON
+#   for the sheet** — `boqexcess.py`'s rule, the one an RA bill and a BOQ tax
+#   invoice already follow. Blank is refused with the amber box; the sheet
+#   stores `excess_lines` / `excess_reason` (snapshotted at save, only when it
+#   is above) and the print never reads them. A line NOT IN the schedule is
+#   still refused outright, and the installation claim is still capped at
+#   what the sheet measured (`ra.overclaims()`'s "overmeasured", untouched).
+#   The paragraph above is the history of why it was True.
 
 # No money of any kind reaches this document. Named constants rather than an
 # absence, for `challan.py`'s reason: a measurement sheet is signed in the field
@@ -742,6 +752,19 @@ def overmeasures(boq_id: str, items: list, exclude_id: str = "") -> list:
     return out
 
 
+def split_overmeasures(rows: list) -> tuple:
+    """
+    `(hard, soft)` — 26 Nov 2026, §0 ninety-second block. A line not in the
+    schedule is still a refusal; a line measured above its BOQ quantity is
+    allowed with one reason (`boqexcess.py`). Each soft row is labelled with
+    the leg a measurement feeds, for the band.
+    """
+    hard = [v for v in rows or [] if v.get("reason") != "overmeasure"]
+    soft = [dict(v, leg="installation") for v in rows or []
+            if v.get("reason") == "overmeasure"]
+    return hard, soft
+
+
 def overmeasure_message(v: dict) -> str:
     """One breach, in words the person entering it can act on."""
     if v["reason"] == "not_in_boq":
@@ -1276,7 +1299,7 @@ def picked_lines(raw: str, boq: dict) -> tuple:
 
 def _entry_form(boq: dict, data: dict, error: str = "",
                 breaches: list = None, sheet: dict = None,
-                banner_html: str = "") -> str:
+                banner_html: str = "", excess_html: str = "") -> str:
     """
     The create form: the line picker and the field header.
 
@@ -1358,7 +1381,7 @@ def _entry_form(boq: dict, data: dict, error: str = "",
     RA&nbsp;&middot;&nbsp;Installation on this project.
   </div>
 
-  <form method="POST" action="{action}" onsubmit="return saveJSON() &amp;&amp; collectGrid();">
+  <form method="POST" action="{action}" onsubmit="return saveJSON() &amp;&amp; collectGrid();">{excess_html}
   {_number_html(data.get("date") or "", data.get("doc_no_seq") or "", sheet.get("ref") if editing else "")}
     <input type="hidden" name="ms_json" id="ms_json" value=""/>
 
@@ -2302,11 +2325,16 @@ def create_ms(imported: dict = None):
         error = ""
 
     breaches = []
+    excess, excess_reason = [], BX.read_reason(request.form)
     if not error and not resuming:
-        # GUARD 1. A hard block — `BLOCK_OVER_MEASUREMENT`.
-        breaches = overmeasures(boq_id, items)
+        # GUARD 1. A line not in the schedule is still refused; ABOVE the BOQ
+        # quantity needs one reason (26 Nov 2026, `BLOCK_OVER_MEASUREMENT`).
+        breaches, excess = split_overmeasures(overmeasures(boq_id, items))
         if breaches:
             error = ""      # the band says it in full; a second line would repeat
+        elif excess and not excess_reason:
+            error = (BX.refusal(excess, "measured") + " "
+                     + " ".join(overmeasure_message(v) for v in excess[:4]))
 
     if error or breaches or resuming:
         # Hand the operator back exactly what they ticked and typed.
@@ -2318,7 +2346,8 @@ def create_ms(imported: dict = None):
                            if isinstance(r, dict)}
         data["_qty"] = {BQ._line_id(r.get("line_id")): r.get("qty")
                         for r in posted if isinstance(r, dict)}
-        return _entry_form(boq, data, error, breaches)
+        return _entry_form(boq, data, error, breaches,
+                           excess_html=BX.warning_html(excess, excess_reason, verb="measured"))
 
     # ── The joint grid ─────────────────────────────────────────────────────
     #
@@ -2384,6 +2413,8 @@ def create_ms(imported: dict = None):
         # The sign-off — seven typed fields, printed in the two boxes.
         **_signoff_record(data),
     }
+    # Above the BOQ quantity (26 Nov 2026): the snapshot, only when there is one.
+    BX.stamp(record, excess, excess_reason)
     # B6 — the creator, captured at the write site. See approval.py.
     approval.stamp_creator(record)
     records()[mid] = record
@@ -2495,7 +2526,7 @@ def view_ms(id: str):
   </div>
 </div>
 
-{_flash()}
+{_flash()}{BX.band_html(ms, "Measured above BOQ", verb="measured")}
 {approval.panel("measurement", ms)}
 
 <div class="{_outer_class(ms)}">
@@ -2603,19 +2634,26 @@ def edit_ms(id: str):
         data["_qty"] = {BQ._line_id(r.get("line_id")): r.get("qty")
                         for r in ms.get("items") or []
                         if not r.get("is_header")}
-        return _entry_form(boq, data, sheet=ms)
+        # A sheet saved above its BOQ reopens with its stored reason.
+        return _entry_form(boq, data, sheet=ms,
+                           excess_html=BX.warning_html(ms.get(BX.LINES_KEY) or [],
+                                                       ms.get(BX.REASON_KEY) or "", verb="measured"))
 
     data, error = _validate(request.form)
     items, line_error = ([], "") if error else picked_lines(data["ms_json"], boq)
     error = error or line_error
 
     breaches = []
+    excess, excess_reason = [], BX.read_reason(request.form)
     if not error:
         # GUARD 1, with THIS sheet left out of the prior sum — otherwise an edit
         # that changes nothing would be compared against its own figures and
         # refuse itself. `ra.overclaims()` takes `exclude_ra_id` for the same
         # reason and it is the same bug one document over.
-        breaches = overmeasures(boq_id, items, exclude_id=id)
+        breaches, excess = split_overmeasures(overmeasures(boq_id, items, exclude_id=id))
+        if not breaches and excess and not excess_reason:
+            error = (BX.refusal(excess, "measured") + " "
+                     + " ".join(overmeasure_message(v) for v in excess[:4]))
 
     if error or breaches:
         try:
@@ -2626,7 +2664,8 @@ def edit_ms(id: str):
                            if isinstance(r, dict)}
         data["_qty"] = {BQ._line_id(r.get("line_id")): r.get("qty")
                         for r in posted if isinstance(r, dict)}
-        return _entry_form(boq, data, error, breaches, sheet=ms)
+        return _entry_form(boq, data, error, breaches, sheet=ms,
+                           excess_html=BX.warning_html(excess, excess_reason, verb="measured"))
 
     # ⚠ **The columns are the sheet's OWN snapshot on an edit, never
     #   `/settings` again.** Re-reading settings here is exactly the defect the
@@ -2681,6 +2720,7 @@ def edit_ms(id: str):
     # has not been approved. `approval.clear_approvals()` is the one place that
     # rule lives; `ra.edit_ra()` calls it for the same reason.
     approval.clear_approvals(ms)
+    BX.stamp(ms, excess, excess_reason)
     return redirect(url_for("measurement.view_ms", id=id,
                             msg="Measurement updated. It is back at the bottom "
                                 "of its approval ladder.",

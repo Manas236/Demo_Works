@@ -1344,6 +1344,22 @@ def overclaims(boq_id: str, leg: str, claims: list,
                         "approved": app, "previously": previously,
                         "this": qty, "cumulative": cumulative,
                         "allowed": allowed, "over": cumulative - allowed})
+        elif measured:
+            # ⚠ 26 Nov 2026, CLIENT_CHANGES.md §0 ninety-second block. A sheet
+            #   may now measure ABOVE the BOQ (with its own reason), so a claim
+            #   within the measured ceiling can still be above the SCHEDULE.
+            #   Before this it was saved silently; now it is the ordinary
+            #   "overclaim" row against the BOQ quantity — a WARNING that needs
+            #   one reason for the bill, exactly as on the supply leg. The
+            #   measured cap above is unchanged and still hard.
+            boq_allowed = approved[key] * (1.0 + OVERCLAIM_TOLERANCE)
+            if round(cumulative - boq_allowed, 6) > _QTY_EPSILON:
+                out.append({"item_no": item, "line_id": lid, "leg": leg,
+                            "reason": "overclaim",
+                            "approved": approved[key], "previously": previously,
+                            "this": qty, "cumulative": cumulative,
+                            "allowed": boq_allowed,
+                            "over": cumulative - boq_allowed})
     return out
 
 
@@ -4673,6 +4689,23 @@ def create_ra(imported: dict = None):
                             + _no_rate_skipped_html(boq, skipped))
         # A ticked challan that may not be billed is named, and left unticked.
         error = " ".join(dc_problems)
+        # 26 Nov 2026, §0 ninety-second block: raised from a challan or a sheet
+        # that went ABOVE the BOQ, the prefill is above it too — so the amber
+        # box is drawn now, carrying the source document's own reason. It is
+        # editable and still required: the POST reads only what is posted.
+        if (picked or sheets) and entered:
+            pre = [{"line_id": lid, "qty": float(r.get("qty") or 0.0)}
+                   for lid, r in entered.items()]
+            pre_excess = [v for v in overclaims(boq_id, leg, pre)
+                          if v["reason"] == "overclaim"]
+            srcs = [dc for _c, dc in picked] if picked else [m for _m, m in sheets]
+            reasons = []
+            for d in srcs:
+                why = str(d.get(BX.REASON_KEY) or "").strip()
+                if why and why not in reasons:
+                    reasons.append(why)
+            if pre_excess:
+                hidden_html += BX.warning_html(pre_excess, "; ".join(reasons))
 
     if request.method == "POST":
         date_val = (request.form.get("date") or today).strip()

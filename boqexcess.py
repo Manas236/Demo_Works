@@ -82,12 +82,19 @@ def read_reason(form) -> str:
     return " ".join(str(raw).split())[:REASON_MAX]
 
 
-def refusal(rows) -> str:
-    """The message for an above-BOQ bill posted with no reason."""
+def refusal(rows, verb: str = "billed") -> str:
+    """The message for an above-BOQ bill posted with no reason. `verb`
+    (26 Nov 2026) names what the document does: a challan is "dispatched",
+    a measurement sheet "measured"; the default is the bill's wording."""
     n = len(rows or [])
-    return (f"{n} line{'' if n == 1 else 's'} would be billed above the BOQ "
-            f"quantity. That is allowed — give the reason in the amber box "
-            f"(“Reason for billing above BOQ”) and save again.")
+    if verb == "billed":
+        return (f"{n} line{'' if n == 1 else 's'} would be billed above the BOQ "
+                f"quantity. That is allowed — give the reason in the amber box "
+                f"(“Reason for billing above BOQ”) and save again.")
+    # 26 Nov 2026: the challan / sheet wording, with no em dash (new text).
+    return (f"{n} line{'' if n == 1 else 's'} would be {verb} above the BOQ "
+            f"quantity. That is allowed: give the reason in the amber box "
+            f"(“Reason, {verb} above BOQ”) and save again.")
 
 
 def stamp(rec: dict, rows: list, reason: str) -> None:
@@ -100,10 +107,10 @@ def stamp(rec: dict, rows: list, reason: str) -> None:
         rec.pop(REASON_KEY, None)
 
 
-def warning_html(rows, reason: str = "") -> str:
+def warning_html(rows, reason: str = "", verb: str = "billed") -> str:
     """
     The amber per-line warning and the ONE reason box, for the entry form.
-    "" when no line is above its BOQ quantity.
+    "" when no line is above its BOQ quantity. `verb` as `refusal()`.
     """
     rows = snapshot(rows)
     if not rows:
@@ -116,10 +123,20 @@ def warning_html(rows, reason: str = "") -> str:
         f'<td style="text-align:right;">{_q(r["this"])}</td>'
         f'<td style="text-align:right;"><b>{_q(r["excess"])}</b></td></tr>'
         for r in rows)
+    # The bill's wording is byte-for-byte what it was on 17 Nov 2026; a
+    # challan or a sheet (26 Nov 2026) names what it does instead.
+    if verb == "billed":
+        head = ('<b>&#9888; Billed above BOQ quantity</b> &mdash; allowed, and '
+                'recorded on the bill with your reason.')
+        label, doc = "Reason for billing above BOQ", "bill"
+    else:
+        noun = "challan" if verb == "dispatched" else "sheet"
+        head = (f'<b>&#9888; {P.esc(verb.capitalize())} above BOQ quantity:</b> '
+                f'allowed, and recorded on the {noun} with your reason.')
+        label, doc = f"Reason, {P.esc(verb)} above BOQ", noun
     return (
         f'<div class="boq-excess-warn no-print" style="{_AMBER}">'
-        f'<b>&#9888; Billed above BOQ quantity</b> &mdash; allowed, and recorded '
-        f'on the bill with your reason.'
+        f'{head}'
         f'<table style="width:100%;margin:.5rem 0;border-collapse:collapse;'
         f'font-size:.82rem;"><thead><tr>'
         f'<th style="text-align:left;">Item</th><th style="text-align:left;">Leg</th>'
@@ -128,14 +145,14 @@ def warning_html(rows, reason: str = "") -> str:
         f'<th style="text-align:right;">This claim</th>'
         f'<th style="text-align:right;">Excess</th></tr></thead>'
         f'<tbody>{body}</tbody></table>'
-        f'<label for="{REASON_FIELD}"><b>Reason for billing above BOQ</b> '
-        f'(required, one for the whole bill)</label>'
+        f'<label for="{REASON_FIELD}"><b>{label}</b> '
+        f'(required, one for the whole {doc})</label>'
         f'<textarea id="{REASON_FIELD}" name="{REASON_FIELD}" rows="2" '
         f'maxlength="{REASON_MAX}" style="width:100%;margin-top:.3rem;">'
         f'{P.esc(reason)}</textarea></div>')
 
 
-def band_html(recs, title: str = "Billed above BOQ") -> str:
+def band_html(recs, title: str = "Billed above BOQ", verb: str = "billed") -> str:
     """
     The screen-only amber band for a VIEW page. `recs` is one record or a
     list of `(label, record)` pairs (a merged document's two legs, a BOQ's
@@ -148,11 +165,19 @@ def band_html(recs, title: str = "Billed above BOQ") -> str:
         rows = (rec or {}).get(LINES_KEY) or []
         if not rows:
             continue
-        items = "".join(
-            f'<li>Item {P.esc(r.get("item_no")) or "&mdash;"} ({P.esc(r.get("leg"))}): '
-            f'BOQ {_q(r.get("boq_qty"))}, billed to {_q(r.get("cumulative_after"))} '
-            f'&mdash; <b>{_q(r.get("excess"))} above</b></li>'
-            for r in rows)
+        if verb == "billed":
+            items = "".join(
+                f'<li>Item {P.esc(r.get("item_no")) or "&mdash;"} ({P.esc(r.get("leg"))}): '
+                f'BOQ {_q(r.get("boq_qty"))}, billed to {_q(r.get("cumulative_after"))} '
+                f'&mdash; <b>{_q(r.get("excess"))} above</b></li>'
+                for r in rows)
+        else:
+            # 26 Nov 2026: a challan / sheet says what it did, no em dash.
+            items = "".join(
+                f'<li>Item {P.esc(r.get("item_no")) or "(no number)"} ({P.esc(r.get("leg"))}): '
+                f'BOQ {_q(r.get("boq_qty"))}, {P.esc(verb)} to {_q(r.get("cumulative_after"))}, '
+                f'<b>{_q(r.get("excess"))} above</b></li>'
+                for r in rows)
         head = f'<div style="margin-top:.4rem;"><b>{label}</b></div>' if label else ""
         parts.append(
             f'{head}<ul style="margin:.3rem 0 0 1.1rem;">{items}</ul>'

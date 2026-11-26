@@ -188,7 +188,8 @@ def test_a_pipe_dc_counts_482_4_against_a_mtr_boq_line(client, sched):
     assert ra.dispatched_in([dc])[PIPE] == pytest.approx(482.4), "RA-from-DC's cap"
     # 482.4 of 500 is not over; a second 20 Mtr / 2 Nos load is — by the Mtr.
     assert challan.over_dispatched(dc) == []
-    _create(client, sched, _two((PIPE, "20", "2")))
+    # Above the BOQ needs a reason from 26 Nov 2026 (§0 ninety-second block).
+    _create(client, sched, _two((PIPE, "20", "2")), excess_reason="Extra run to the pump room")
     second = next(d for d in STORE["delivery_challans"].values() if d is not dc)
     [(_no, _d, total, approved)] = challan.over_dispatched(second)
     assert (total, approved) == (pytest.approx(502.4), 500.0)

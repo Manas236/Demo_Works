@@ -1704,7 +1704,9 @@ def _chain_tiles_html(m) -> str:
         if approved:
             sub = (f"of {rupees(approved)} approved &middot; "
                    f"{_pct_label(pct)} of open schedules")
-            meter = f'<div class="meter"><i style="width:{min(pct, 100.0):.1f}%"></i></div>'
+            over = pct > 100.0 + 1e-9    # above the BOQ (26 Nov 2026): amber, not clipped silently
+            meter = (f'<div class="meter"><i style="width:{min(pct, 100.0):.1f}%'
+                     f'{";background:#d97706" if over else ""}"></i></div>')
         else:
             # No open schedule to claim against. A percentage of nothing is not
             # 0% and must not be drawn as one.
@@ -1865,9 +1867,15 @@ def _progress_html(m) -> str:
             # The fill is clamped at 100% so an over-claim cannot run the bar
             # off its track, and the FIGURE beside it is not clamped — an
             # over-claim must still be readable as one.
-            bar  = (f'<div class="meter"><i style="width:{min(pct, 100.0):.1f}%">'
+            # ⚠ 26 Nov 2026 (§0 ninety-second block): billing above the BOQ is
+            #   allowed now, so above 100% is an ordinary state. The fill still
+            #   stops at its track; it turns AMBER (inline, so nothing changes
+            #   for a project at or under 100%) and the note says it is above.
+            over = pct > 100.0 + 1e-9
+            bar  = (f'<div class="meter"><i style="width:{min(pct, 100.0):.1f}%'
+                    f'{";background:#d97706" if over else ""}">'
                     f'</i></div>')
-            note = f"{_pct_label(pct)} claimed"
+            note = f"{_pct_label(pct)} claimed" + (" (above BOQ)" if over else "")
 
         # `name` is operator-typed and reaches HTML here (ABOUT.md §9).
         label = P.esc(r["name"])

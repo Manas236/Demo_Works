@@ -123,6 +123,7 @@ import formdraft as FD  # an unsaved form survives Back — Resume / Discard (31
 import docsheet as DS
 import pipeline as P
 import dcqty as DQ   # Qty (Mtr) and Qty (Nos) — the leaf (17 Nov 2026)
+import boqexcess as BX  # above the BOQ quantity, with a reason — the leaf (26 Nov 2026)
 import settings as SET
 from address import picker_options, format_address_lines, CONSIGNEE_TYPES
 from chrome import BASE_STYLES, _nav
@@ -163,6 +164,14 @@ PRINT_TOTALS = False
 #   lawful movements and push people to write challans outside the system,
 #   which is worse than an unreconciled number.
 BLOCK_OVER_DISPATCH = False
+#
+# ⚠ **26 November 2026, §0 ninety-second block (prod hotfix): dispatching
+#   ABOVE the BOQ quantity now needs ONE REASON for the challan** — the same
+#   rule `boqexcess.py` applies to an RA bill and a BOQ tax invoice. It is
+#   still never a ceiling (12 against 10 saves); a blank reason is refused,
+#   and the challan stores `excess_lines` / `excess_reason`, snapshotted at
+#   save, only when it is above. A challan within its schedule carries
+#   neither key, and the PRINT never reads them. `dispatch_excess()` below.
 
 # The line cap. Derived from `boq.MAX_LINES` rather than chosen, for the reason
 # `po_draft.MAX_PO_LINES` and `ra.MAX_RA_LINES` are: the form renders every
@@ -378,6 +387,45 @@ def dispatched_by_line(boq_id: str, exclude_id: str = "") -> dict:
                 continue
             # The quantity in the line's OWN unit (17 Nov 2026, dcqty.py).
             out[lid] = out.get(lid, 0.0) + DQ.billing_qty(row)
+    return out
+
+
+def dispatch_excess(boq_id: str, items: list, exclude_id: str = "") -> list:
+    """
+    The rows of `items` that take their line's CUMULATIVE dispatch above the
+    BOQ quantity, in `boqexcess.snapshot()`'s input shape (26 Nov 2026, §0
+    ninety-second block). Derived by summing on `line_id`, across the chain,
+    with `exclude_id` (the challan being edited) left out. Empty is "within
+    the schedule"; a BOQ-less challan is always empty.
+    """
+    boq = (STORE.get("boqs") or {}).get(str(boq_id or ""))
+    if not boq:
+        return []
+    approved, label = {}, {}
+    for li in boq.get("line_items") or []:
+        if li.get("is_header"):
+            continue
+        lid = BQ._line_id(li.get("line_id"))
+        if lid:
+            approved[lid] = float(li.get("total_qty") or 0.0)
+            label[lid] = BQ._item_no(li.get("item_no"))
+    mine = {}
+    for row in items or []:
+        if row.get("is_header") or is_extra(row):
+            continue
+        lid = BQ._line_id(row.get("line_id"))
+        if lid in approved:
+            mine[lid] = mine.get(lid, 0.0) + DQ.billing_qty(row)
+    others = dispatched_by_line(boq_id, exclude_id=exclude_id)
+    out = []
+    for lid, this in mine.items():
+        before = others.get(lid, 0.0)
+        cum = before + this
+        if cum - approved[lid] > P.QTY_EPSILON:
+            out.append({"line_id": lid, "item_no": label.get(lid, ""),
+                        "leg": "supply", "approved": approved[lid],
+                        "previously": before, "this": this,
+                        "cumulative": cum, "over": cum - approved[lid]})
     return out
 
 
@@ -979,7 +1027,7 @@ def _consignee_block_form(data: dict) -> str:
 
 def _entry_form(boq: dict, data: dict, error: str = "",
                 dc: dict = None, banner_html: str = "", held=None,
-                po: dict = None) -> str:
+                po: dict = None, excess_html: str = "") -> str:
     """
     The create form: the line picker, the consignee, and the dispatch fields.
 
@@ -1140,7 +1188,7 @@ def _entry_form(boq: dict, data: dict, error: str = "",
   </div>
 
   <form method="POST" action="{action}" onsubmit="return {"saveJSON()" if not (lines_locked or standalone or from_po) else "true"};">
-    <input type="hidden" name="dc_json" id="dc_json" value=""/>
+    <input type="hidden" name="dc_json" id="dc_json" value=""/>{excess_html}
 
     <div class="form-section">
       <div class="section-title">Consignee &mdash; where the goods are going</div>
@@ -1627,6 +1675,12 @@ def create_dc(imported: dict = None):
     items, line_error = ([], "") if error else _with_extras(
         *picked_lines(data["dc_json"], boq), extras)
     error = error or x_error or line_error
+    # Above the BOQ quantity (26 Nov 2026, §0 92nd block): allowed with ONE
+    # reason for the challan; blank is refused. Never on a Resume.
+    excess_reason = BX.read_reason(request.form)
+    excess = dispatch_excess(boq_id, items) if not error else []
+    if excess and not excess_reason and not FD.is_resume(request.form):
+        error = BX.refusal(excess, "dispatched")
 
     # ⚠ **In the SAVE path, never on a GET** — §0's fifty-fourth block,
     #   item A point 9. `_spend_ref()` below is what moves the counter, and it
@@ -1656,7 +1710,8 @@ def create_dc(imported: dict = None):
                            if isinstance(r, dict)}
         data["_qty"] = _posted_qty(posted)
         data["_xposted"] = request.form
-        return _entry_form(boq, data, "" if resuming else error)
+        return _entry_form(boq, data, "" if resuming else error,
+                           excess_html=BX.warning_html(excess, excess_reason, verb="dispatched"))
 
     cid = new_id()
     default_ref = SET.dc_ref_of(SET.dc_series())
@@ -1686,6 +1741,7 @@ def create_dc(imported: dict = None):
     }
     DN.record_override(STORE["delivery_challans"][cid], default_ref,
                        STORE["delivery_challans"][cid]["ref"], _actor_id())
+    BX.stamp(STORE["delivery_challans"][cid], excess, excess_reason)
     over = over_dispatched(STORE["delivery_challans"][cid])
     msg = "Delivery challan raised."
     if over:
@@ -1860,6 +1916,12 @@ def _create_from_po(po_id: str):
                 if not r.get("is_header"):
                     r["po_key"] = f"L:{BQ._line_id(r.get('line_id'))}"
         items = list(boq_items) + list(others) + list(extras)
+    # Above the BOQ quantity (26 Nov 2026, §0 92nd block) — the BOQ challan's
+    # rule; the order's own remainder still only warns.
+    excess_reason = BX.read_reason(request.form)
+    excess = dispatch_excess(boq.get("id"), items) if (boq and not error) else []
+    if excess and not excess_reason and not FD.is_resume(request.form):
+        error = BX.refusal(excess, "dispatched")
     may_number = _may_set_number()
     default_seq = int(SET.dc_series()["next_no"] or 1)
     # The free-format box (17 Nov 2026): when typed it IS the number and the
@@ -1876,7 +1938,8 @@ def _create_from_po(po_id: str):
         data["_po_qty"] = posted_qty
         data["_xposted"] = request.form
         data["project_id"] = (request.form.get("project_id") or "").strip()[:64]
-        return _entry_form(boq, data, "" if resuming else error, po=po)
+        return _entry_form(boq, data, "" if resuming else error, po=po,
+                           excess_html=BX.warning_html(excess, excess_reason, verb="dispatched"))
 
     cid = new_id()
     default_ref = SET.dc_ref_of(SET.dc_series())
@@ -1904,6 +1967,7 @@ def _create_from_po(po_id: str):
     }
     STORE.setdefault("delivery_challans", {})[cid] = rec
     DN.record_override(rec, default_ref, rec["ref"], _actor_id())
+    BX.stamp(rec, excess, excess_reason)
     msg = f"Delivery challan raised from {rec['source_po_ref']}."
     over_po = over_po_remainder(rec)
     if over_po:
@@ -1969,7 +2033,7 @@ def view_dc(id: str):
 </div>
 
 {_flash()}{_billed_html(held)}
-{_over_dispatch_band(dc)}{_over_po_band(dc)}{EL.band(dc, "delivery challan")}{TN.history_html(dc, "dc")}
+{_over_dispatch_band(dc)}{_over_po_band(dc)}{BX.band_html(dc, "Dispatched above BOQ", verb="dispatched")}{EL.band(dc, "delivery challan")}{TN.history_html(dc, "dc")}
 
 <div class="doc-outer">
 {_document_html(dc, screen=True)}
@@ -2089,8 +2153,11 @@ def edit_dc(id: str, imported: dict = None):
         if imported:
             data["_chosen"] = set(imported.get("chosen") or ())
             data["_qty"] = dict(imported.get("qty") or {})
+        # A challan saved above its BOQ reopens with its stored reason.
         return _entry_form(boq, data, dc=dc, held=held,
-                           banner_html=(imported or {}).get("banner_html") or "")
+                           banner_html=(imported or {}).get("banner_html") or "",
+                           excess_html=BX.warning_html(dc.get(BX.LINES_KEY) or [],
+                                                       dc.get(BX.REASON_KEY) or "", verb="dispatched"))
 
     data, error = _validate(request.form)
     items = None
@@ -2122,6 +2189,13 @@ def edit_dc(id: str, imported: dict = None):
         if items is not None and not items:
             error = ("A challan with nothing on it is not a document — tick a "
                      "BOQ line or add an extra item.")
+    # Above the BOQ quantity (26 Nov 2026, §0 92nd block), re-snapshotted only
+    # when the lines are re-posted; this challan is left out of the prior sum.
+    excess_reason = BX.read_reason(request.form)
+    excess = (dispatch_excess(dc.get("boq_id"), items, exclude_id=id)
+              if (items is not None and not error and not standalone) else [])
+    if excess and not excess_reason:
+        error = BX.refusal(excess, "dispatched")
     own_seq = DN.ordinal_of(dc.get("ref"))
     seq_now = own_seq
     # The free-format box (17 Nov 2026): when it differs from the challan's
@@ -2148,7 +2222,8 @@ def edit_dc(id: str, imported: dict = None):
         if read_extras:
             data["_xposted"] = request.form
         data["project_id"] = (request.form.get("project_id") or "").strip()[:64]
-        return _entry_form(boq, data, error, dc=dc, held=held)
+        return _entry_form(boq, data, error, dc=dc, held=held,
+                           excess_html=BX.warning_html(excess, excess_reason, verb="dispatched"))
 
     # 31 Oct 2026, §0 sixty-fourth block, Part 2 — a challan is a SENT
     # document: every change is logged on it (`editlog`, who / when / field /
@@ -2168,6 +2243,8 @@ def edit_dc(id: str, imported: dict = None):
         if dc.get("source_po_id"):
             _keep_po_keys(items, before_items)
         dc["items"] = items
+        if not standalone:
+            BX.stamp(dc, excess, excess_reason)
         changes += EL.line_diff([dict(r, name=r.get("description"), price="")
                                  for r in before_items],
                                 [dict(r, name=r.get("description"), price="")

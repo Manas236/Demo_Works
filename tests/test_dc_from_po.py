@@ -67,7 +67,13 @@ def _form(**over):
     d = {"date": "2026-11-17", "dispatch_mode": "Transport", "dispatch_to": "",
          "consignee_name": "Samruddhi Fire", "consignee_addr": "Site store",
          "consignee_phone": "", "po_no": "", "po_date": "", "notes": "",
-         "pl_present": "1", "xi_present": "1"}
+         "pl_present": "1", "xi_present": "1",
+         # ⚠ 26 Nov 2026 (§0 ninety-second block): a challan above the BOQ
+         #   quantity needs one reason. This fixture's order (10 of each line)
+         #   is above some of the demo BOQ's lines, which is not what these
+         #   tests are about; a reason posted on a challan WITHIN the BOQ is
+         #   ignored (nothing is stamped), so it is harmless on every test.
+         "excess_reason": "Order quantity above the BOQ line"}
     d.update(over)
     return d
 

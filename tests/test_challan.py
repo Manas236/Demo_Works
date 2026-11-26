@@ -393,7 +393,14 @@ def test_a_second_challan_past_the_boq_quantity_is_ACCEPTED(client, boq_tip):
     """
     # The BOQ carries 6 of line d. Send 4, then 4 more.
     assert _create(client, boq_tip, _payload(("dddddddddddd", 4))).status_code == 302
+    # ⚠ 26 Nov 2026, §0 ninety-second block: still never a ceiling, but the
+    #   challan now needs ONE reason when it goes above the BOQ (boqexcess.py's
+    #   rule). Blank is refused with the amber box; with a reason it is saved.
     r = _create(client, boq_tip, _payload(("dddddddddddd", 4)))
+    assert r.status_code == 200 and len(STORE["delivery_challans"]) == 1
+    assert 'class="boq-excess-warn' in r.get_data(as_text=True)
+    r = _create(client, boq_tip, _payload(("dddddddddddd", 4)),
+                excess_reason="Replacement for breakage at site")
     assert r.status_code == 302, "the over-dispatch was blocked"
     assert len(STORE["delivery_challans"]) == 2, "the second challan was not written"
     assert challan.BLOCK_OVER_DISPATCH is False
@@ -402,7 +409,8 @@ def test_a_second_challan_past_the_boq_quantity_is_ACCEPTED(client, boq_tip):
 def test_the_amber_band_names_the_lines_that_went_over(client, boq_tip):
     assert _create(client, boq_tip, _payload(("dddddddddddd", 4))).status_code == 302
     assert _create(client, boq_tip,
-                   _payload(("dddddddddddd", 4), ("cccccccccccc", 1))
+                   _payload(("dddddddddddd", 4), ("cccccccccccc", 1)),
+                   excess_reason="Replacement for breakage at site"
                    ).status_code == 302
 
     over = next(d for d in STORE["delivery_challans"].values()
@@ -436,7 +444,8 @@ def test_cumulative_dispatch_is_summed_across_the_revision_chain(client, boq_tip
                               ref="SF/BOQ/26-27/0001-R1", rev_no=1,
                               supersedes=boq_tip,
                               line_items=[dict(li) for li in LINES])
-    assert _create(client, rev, _payload(("dddddddddddd", 3))).status_code == 302
+    assert _create(client, rev, _payload(("dddddddddddd", 3)),
+                   excess_reason="Extra drops on the revised layout").status_code == 302
 
     newer = next(d for d in STORE["delivery_challans"].values()
                  if d["boq_id"] == rev)
@@ -657,7 +666,9 @@ def test_edit_cannot_change_the_lines(client, boq_tip):
         "date": "2026-08-02", "dispatch_mode": "Transport", "dispatch_to": "",
         "consignee_name": "Samruddhi Fire", "consignee_addr": "",
         "consignee_phone": "", "po_no": "", "po_date": "", "notes": "",
-        "dc_json": _payload(("bbbbbbbbbbbb", 99), ("dddddddddddd", 99))})
+        "dc_json": _payload(("bbbbbbbbbbbb", 99), ("dddddddddddd", 99)),
+        # 99 is above the BOQ: a reason from 26 Nov 2026 (§0 ninety-second block).
+        "excess_reason": "Re-dispatch after site loss"})
     assert r.status_code == 302
 
     # ⚠ AMENDED 2 Nov 2026 (CLIENT_CHANGES.md §0 block of that date, Part 2,

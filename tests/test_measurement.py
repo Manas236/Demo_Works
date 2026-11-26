@@ -161,8 +161,17 @@ def test_a_measured_quantity_above_the_schedule_is_refused(client, seeded):
     assert r.status_code == 200, "the form should come back, not save"
     assert not STORE["measurements"], "the sheet saved past its BOQ quantity"
     h = r.get_data(as_text=True)
-    assert "Nothing was saved" in h
+    # ⚠ 26 Nov 2026, CLIENT_CHANGES.md §0 ninety-second block: above the BOQ is
+    #   refused only WITHOUT a reason now — the amber box asks for one, and the
+    #   arithmetic is still said. With a reason the sheet saves (below).
+    #   The old assertion was: assert "Nothing was saved" in h
+    assert 'class="boq-excess-warn' in h and "would be measured above the BOQ" in h
     assert "over" in h
+    r = raise_sheet(client, seeded, [(li["line_id"], li["total_qty"] + 1)],
+                    excess_reason="Measured on site with the client's engineer")
+    assert r.status_code in (302, 303)
+    [ms] = STORE["measurements"].values()
+    assert ms["excess_lines"][0]["excess"] == 1
 
 
 def test_the_refusal_names_the_line_and_the_whole_arithmetic(client, seeded):
