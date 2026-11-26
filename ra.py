@@ -905,6 +905,245 @@ def party_drift(bill: dict) -> list:
 # ra.py for the bill and the chain. `receipt.py ──► ra.py` and never the
 # reverse; that is the same one-way arrangement `boq.py`/`ra.py` already run.
 
+# =============================================================================
+# THE BOQ RUNNING ACCOUNT — 26 November 2026, CLIENT_CHANGES.md §0 92nd block
+# =============================================================================
+#
+# The client call: *"Against an RA we only get the option 'party paid against
+# this RA'. We get payments that are extra, less, more. If excess shows in
+# minus that's fine, but it must get added into the next bill."*
+#
+# So a receipt is recorded against the BOQ — the whole REVISION CHAIN — and
+# only OPTIONALLY tagged to one RA bill. Per chain:
+#
+#   Billed      = grand totals (incl. round-off) of ISSUED, not cancelled RA
+#                 bills, plus every not-cancelled tax invoice `invoice.py`
+#                 raised with a stored `boq_id` on the chain (read raw from
+#                 STORE["invoices"]: the one-way trick, invoice.py is never imported).
+#   Credited    = amount + TDS + retention held + other deduction + the A5
+#                 write-off, for every receipt that is not a Retention release.
+#   Outstanding = Billed - Credited. Negative is EXCESS RECEIVED, and that is
+#                 what carries into the next RA as "Less: excess received
+#                 earlier".
+#   Retention receivable = retention held - Retention release receipts.
+#
+# ⚠ **Tax figures never change.** The carried balance is a MEMO below the
+#   grand total, snapshotted onto the bill at create (`build_bill()`), exactly
+#   as `prev_balance` always was. A bill carrying `balance_model:
+#   "boq_account"` was snapshotted by THIS rule; a bill without the key is a
+#   closed historical set and prints exactly as it was issued.
+#
+# ⚠ A draft is NOT billed (it has not gone out). Its own snapshot can be
+#   re-taken with `/ra/refresh-balance/<id>` while it is a draft, logged.
+
+RECEIPT_TYPES = ("against_bills", "advance", "retention_release")
+RECEIPT_TYPE_LABELS = {"against_bills": "Against bills", "advance": "Advance",
+                       "retention_release": "Retention release"}
+RETENTION_RELEASE = "retention_release"
+BALANCE_MODEL_KEY = "balance_model"
+BALANCE_MODEL = "boq_account"
+# The deduction figures a receipt may carry, in the order a form shows them.
+# `write_off` is A5's (27 Aug 2026), kept: an allowance short is a deduction.
+RECEIPT_DEDUCTIONS = (("tds", "TDS deducted"), ("retention_held", "Retention held"),
+                      ("other_deduction", "Other deduction"),
+                      ("write_off", "Written off"))
+
+
+def receipt_type_of(receipt: dict) -> str:
+    """The receipt's type; a receipt written before the field reads as
+    `against_bills`, which is what every one of them was."""
+    t = str((receipt or {}).get("type") or "").strip().lower()
+    return t if t in RECEIPT_TYPES else "against_bills"
+
+
+def _money(v) -> float:
+    try:
+        return float(v or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def receipt_deductions(receipt: dict) -> float:
+    """TDS + retention held + other deduction + write-off on one receipt."""
+    return round(sum(_money((receipt or {}).get(k)) for k, _l in RECEIPT_DEDUCTIONS), 2)
+
+
+def receipt_credit(receipt: dict) -> float:
+    """What one receipt takes off the bills: amount plus its deductions. A
+    Retention release takes off nothing — the retention was credited when it
+    was held, and the release only settles the retention receivable."""
+    if receipt_type_of(receipt) == RETENTION_RELEASE:
+        return 0.0
+    return round(_money((receipt or {}).get("amount")) + receipt_deductions(receipt), 2)
+
+
+def chain_receipts(boq_id: str) -> list:
+    """
+    Every receipt on one BOQ's revision chain, oldest first, `(id, receipt)`.
+    A receipt belongs to the chain by its own `boq_id`, or — for a record
+    written before receipts carried the link reliably — by the bill it is
+    tagged to. Each receipt is counted once.
+    """
+    chain = set(revision_chain(boq_id))
+    if not chain:
+        return []
+    bills = {rid for rid, b in (STORE.get("ra_bills") or {}).items()
+             if str(b.get("boq_id") or "") in chain}
+    rows = [(rid, r) for rid, r in (STORE.get("receipts") or {}).items()
+            if str(r.get("boq_id") or "") in chain
+            or (r.get("ra_id") and str(r.get("ra_id")) in bills)]
+    rows.sort(key=lambda kv: (str(kv[1].get("date") or ""), str(kv[1].get("ref") or ""), kv[0]))
+    return rows
+
+
+def _ti_is_live(ti: dict) -> bool:
+    return str((ti or {}).get("status") or "").strip().lower() != "cancelled"
+
+
+def billed_docs(boq_id: str, exclude_ra_id: str = None) -> list:
+    """
+    The DEBITS of one chain's account, oldest first: every ISSUED, not
+    cancelled RA bill (its grand total plus a merged set's round-off, carried
+    on the supply leg) and every not-cancelled tax invoice with a stored
+    `boq_id` on the chain. Dicts: kind, id, ref, date, amount, label.
+    """
+    chain = set(revision_chain(boq_id))
+    out = []
+    for rid, b in bills_of(boq_id):
+        if exclude_ra_id and rid == exclude_ra_id:
+            continue
+        if not is_issued(b):
+            continue
+        out.append({"kind": "ra", "id": rid, "ref": str(b.get("ref") or ""),
+                    "ti_ref": str(b.get("tax_invoice_ref") or ""),
+                    "date": str(b.get("date") or ""),
+                    "amount": round(_money(b.get("grand_total")) + set_round_off(b), 2),
+                    "label": f"RA{int(b.get('ra_no') or 0)} {b.get('leg') or ''}".strip()})
+    for iid, t in (STORE.get("invoices") or {}).items():
+        if str(t.get("boq_id") or "") in chain and _ti_is_live(t):
+            out.append({"kind": "ti", "id": iid, "ref": str(t.get("ref") or ""),
+                        "ti_ref": str(t.get("ref") or ""),
+                        "date": str(t.get("date") or ""),
+                        "amount": round(_money(t.get("grand_total")), 2),
+                        "label": "Tax invoice"})
+    out.sort(key=lambda d: (d["date"], d["ref"]))
+    return out
+
+
+def account_of(boq_id: str, exclude_ra_id: str = None) -> dict:
+    """
+    The live running account of one BOQ chain. Every figure is DERIVED here,
+    never stored; the one place a figure is frozen is the RA bill's own
+    `prev_balance`, at create. `exclude_ra_id` leaves one bill out of Billed
+    (the bill being snapshotted, which is a draft and not billed anyway).
+    """
+    docs = billed_docs(boq_id, exclude_ra_id=exclude_ra_id)
+    rows = chain_receipts(boq_id)
+    billed = round(sum(d["amount"] for d in docs), 2)
+    received = round(sum(_money(r.get("amount")) for _i, r in rows
+                         if receipt_type_of(r) != RETENTION_RELEASE), 2)
+    released = round(sum(_money(r.get("amount")) for _i, r in rows
+                         if receipt_type_of(r) == RETENTION_RELEASE), 2)
+    tds = round(sum(_money(r.get("tds")) for _i, r in rows
+                    if receipt_type_of(r) != RETENTION_RELEASE), 2)
+    held = round(sum(_money(r.get("retention_held")) for _i, r in rows
+                     if receipt_type_of(r) != RETENTION_RELEASE), 2)
+    other = round(sum(_money(r.get("other_deduction")) + _money(r.get("write_off"))
+                      for _i, r in rows if receipt_type_of(r) != RETENTION_RELEASE), 2)
+    credited = round(sum(receipt_credit(r) for _i, r in rows), 2)
+    return {"billed": billed, "received": received, "tds": tds,
+            "retention_held": held, "retention_released": released,
+            "other": other, "credited": credited,
+            "outstanding": round(billed - credited, 2),
+            "retention_receivable": round(held - released, 2),
+            "docs": docs, "receipts": rows}
+
+
+def snapshot_balance(boq_id: str, exclude_ra_id: str = None) -> tuple:
+    """
+    `(balance, refs)` — the figure `build_bill()` freezes onto a new bill and
+    `/ra/refresh-balance` re-freezes onto a draft: the chain's live
+    outstanding, signed (negative = excess received), and the documents it
+    came from (every billed document on the chain, for the screen).
+    """
+    acct = account_of(boq_id, exclude_ra_id=exclude_ra_id)
+    refs = [d["ref"] for d in acct["docs"] if d["ref"]]
+    bal = acct["outstanding"]
+    if abs(bal) < 0.005:
+        return 0.0, []
+    return bal, refs
+
+
+def account_memo_html(grand_total: float, prev_balance: float, as_of=None) -> str:
+    """
+    The printed memo of a running-account bill (26 Nov 2026), in the
+    `.memo-box` furniture the old memo already uses — no new style. Nil prints
+    nothing. Positive: "Previous balance outstanding". Negative: "Less: excess
+    received earlier". Then "Net receivable"; when the excess is larger than
+    this bill, Net receivable is nil and the rest is named as carried forward.
+    Shared with `merged_ra.py`'s print, so a set says it in the same words.
+    """
+    prev = round(float(prev_balance or 0.0), 2)
+    if abs(prev) < 0.005:
+        return ""
+    net = round(float(grand_total or 0.0) + prev, 2)
+    if prev > 0:
+        first = ("<span><b>Previous balance outstanding</b></span>"
+                 f'<span class="memo-amt">{_inr(prev)}</span>')
+    else:
+        first = ("<span><b>Less: excess received earlier</b></span>"
+                 f'<span class="memo-amt">{_inr(-prev)}</span>')
+    rows = (f'\n    <div class="memo-row">{first}</div>'
+            f'\n    <div class="memo-row memo-due"><span><b>Net receivable</b></span>'
+            f'<span class="memo-amt">{_inr(max(net, 0.0))}</span></div>')
+    if net < -0.005:
+        rows += (f'\n    <div class="memo-row"><span><b>Excess received, carried '
+                 f'forward</b></span><span class="memo-amt">{_inr(-net)}</span></div>')
+    when = f" as on {_esc(as_of)}" if as_of else ""
+    return f"""
+  <div class="memo-box">{rows}
+    <div class="memo-note">Running account of this BOQ{when}. Memorandum only: the balance is carried for information, is <b>not</b> re-claimed on this bill and carries no GST. The tax figures above are this bill's alone.</div>
+  </div>"""
+
+
+def _ti_fact_html(bill: dict) -> str:
+    """
+    The bill's TAX INVOICE on `/ra/view` (26 Nov 2026, §0 ninety-second block,
+    client call item 3): its own number with a link to its print, and, when it
+    is a leg of a merged set, the merged tax invoice's number and link. Read
+    raw from `STORE["merged_ras"]` (merged_ra.py imports this module).
+    """
+    rid = str(bill.get("id") or "")
+    parts = []
+    own = str(bill.get("tax_invoice_ref") or "").strip()
+    if own:
+        parts.append(f'<a href="{url_for("ra.print_ra", id=rid)}">{_esc(own)}</a>')
+    for mid, m in sorted((STORE.get("merged_ras") or {}).items(),
+                         key=lambda kv: str(kv[1].get("ref") or "")):
+        if rid not in (str(m.get("supply_ra_id") or ""), str(m.get("installation_ra_id") or "")):
+            continue
+        ref = str(m.get("tax_invoice_ref") or m.get("ref") or "")
+        dead = str(m.get("status") or "").strip().lower() == "cancelled"
+        label = f"<s>{_esc(ref)}</s> (cancelled)" if dead else _esc(ref)
+        parts.append(f'merged: <a href="{url_for("merged_ra.print_merged", id=mid)}">{label}</a>')
+    body = " &middot; ".join(parts) if parts else "none"
+    return f'<div class="ra-fact"><b>Tax invoice</b><span>{body}</span></div>'
+
+
+def is_account_model(bill: dict) -> bool:
+    """Was this bill's carried balance frozen by the running-account rule?"""
+    return str((bill or {}).get(BALANCE_MODEL_KEY) or "") == BALANCE_MODEL
+
+
+def balance_label(outstanding: float) -> str:
+    """How a balance is NAMED on a screen: never a bare minus."""
+    if outstanding < -0.005:
+        return "Excess received"
+    if outstanding > 0.005:
+        return "Outstanding"
+    return "Settled"
+
+
 def receipts_for(ra_id: str) -> list:
     """Every receipt against one bill, oldest first. (id, receipt) pairs."""
     ra_id = str(ra_id or "")
@@ -968,7 +1207,20 @@ def outstanding_of(bill: dict) -> float:
     # allowance the contractor has agreed is not money we are still owed, and
     # leaving it here is what left 10,000 sitting in outstanding forever.
     gross = float(bill.get("grand_total") or 0.0) + set_round_off(bill)
-    return round(gross - received_against(rid) - written_off_against(rid), 2)
+    # ⚠ 26 Nov 2026 (§0 ninety-second block): a receipt TAGGED to this bill
+    #   also takes off its TDS, retention held and other deduction, and a
+    #   Retention release tagged to it takes off nothing. Every receipt before
+    #   the block carries none of those keys and is `against_bills`, so this
+    #   is exactly the old arithmetic on every existing record.
+    extra = round(sum(_money(r.get("tds")) + _money(r.get("retention_held"))
+                      + _money(r.get("other_deduction"))
+                      for _i, r in receipts_for(rid)
+                      if receipt_type_of(r) != RETENTION_RELEASE), 2)
+    release = round(sum(_money(r.get("amount")) + _money(r.get("write_off"))
+                        for _i, r in receipts_for(rid)
+                        if receipt_type_of(r) == RETENTION_RELEASE), 2)
+    return round(gross - received_against(rid) - written_off_against(rid)
+                 - extra + release, 2)
 
 
 def set_round_off(bill: dict) -> float:
@@ -1068,6 +1320,17 @@ def prev_balance_drift(bill: dict) -> tuple:
     if not bill or "prev_balance" not in bill:
         return 0.0, 0.0, False
     stored = float(bill.get("prev_balance") or 0.0)
+    if is_account_model(bill):
+        # ⚠ 26 Nov 2026: a running-account snapshot is re-taken on a DRAFT
+        #   (`/ra/refresh-balance`), so only a draft is compared with the live
+        #   account. An issued bill said what it said, and the account has
+        #   since moved on BY DESIGN (it now includes this bill and later
+        #   ones); the statement of account is where the live position is.
+        if not is_draft(bill):
+            return stored, stored, False
+        live, _refs = snapshot_balance(str(bill.get("boq_id") or ""),
+                                       str(bill.get("id") or ""))
+        return stored, live, abs(stored - live) >= 0.005
     live, _refs = previous_balance(str(bill.get("boq_id") or ""),
                                    int(bill.get("ra_no") or 0),
                                    exclude_ra_id=str(bill.get("id") or ""))
@@ -3900,7 +4163,13 @@ def build_bill(rid: str, boq: dict, leg: str, claims: list, date_val: str,
     # on RA2 in August. A printed document is driven by its own stored
     # rows, full stop (CLIENT_CHANGES.md §1.2).
     this_ra_no = int(ra_no or 0) or next_ra_no(boq_id)
-    prev_balance, prev_balance_refs = previous_balance(boq_id, this_ra_no)
+    # ⚠ 26 Nov 2026, §0 ninety-second block: the figure frozen here is the
+    #   chain's RUNNING ACCOUNT (`account_of()`), not the sum of earlier bills'
+    #   own balances — so an advance, an overpayment and the deductions all
+    #   reach the next bill. The bill is marked `balance_model: "boq_account"`
+    #   below, and that mark is what prints the new memo. `previous_balance()`
+    #   is kept: it is the reading of every bill created before the block.
+    prev_balance, prev_balance_refs = snapshot_balance(boq_id, rid)
 
     # THE STATUTORY SERIAL, minted here and nowhere else.
     #
@@ -3990,6 +4259,8 @@ def build_bill(rid: str, boq: dict, leg: str, claims: list, date_val: str,
         #   CLIENT_CHANGES.md item 8 and §3 carry the open question.
         "prev_balance": prev_balance,
         "prev_balance_refs": prev_balance_refs,
+        BALANCE_MODEL_KEY: BALANCE_MODEL,
+        "prev_balance_as_of": date_val,
         # A new bill is a DRAFT. It is editable, deletable and prints
         # with a DRAFT marker until somebody deliberately issues it at
         # `/ra/issue/<id>` — the lock comes down there, not here.
@@ -4331,6 +4602,40 @@ def _confirm_page(title: str, heading: str, body: str, action: str,
     <button type="submit" class="btn">{submit_label}</button>
     <a href="{back_url}" class="btn btn-ghost">Go back</a>
   </form>""")
+
+
+@ra_bp.route("/refresh-balance/<id>", methods=["POST"])
+def refresh_balance(id: str):
+    """
+    Re-take a DRAFT bill's carried balance from the live running account
+    (26 Nov 2026, §0 ninety-second block). POST only. An ISSUED or cancelled
+    bill is refused: what it stated is what went out. The change is written
+    to the bill's edit log, who / when / before / after.
+    """
+    bill = (STORE.get("ra_bills") or {}).get(id)
+    if not bill:
+        return redirect(url_for("ra.list_ras", msg="That RA bill no longer exists.",
+                                type="error"))
+    if not is_draft(bill):
+        return redirect(url_for("ra.view_ra", id=id, type="error",
+                                msg="Only a draft bill's balance can be refreshed. "
+                                    "An issued bill keeps the balance it went out with."))
+    was = float(bill.get("prev_balance") or 0.0)
+    was_model = is_account_model(bill)
+    bal, refs = snapshot_balance(str(bill.get("boq_id") or ""), id)
+    today = _date.today().isoformat()
+    bill["prev_balance"], bill["prev_balance_refs"] = bal, refs
+    bill[BALANCE_MODEL_KEY] = BALANCE_MODEL
+    bill["prev_balance_as_of"] = today
+    import auth as _AUTH
+    changes = []
+    if abs(was - bal) >= 0.005 or not was_model:
+        changes.append(("Previous balance (running account)", f"{was:.2f}", f"{bal:.2f}"))
+    _ra_editlog().record(bill, changes,
+                         str((_AUTH.current_user() or {}).get("id") or ""))
+    return redirect(url_for("ra.view_ra", id=id, type="success",
+                            msg=(f"Balance refreshed: {bal:,.2f}." if changes
+                                 else "Balance checked: unchanged.")))
 
 
 @ra_bp.route("/issue/<id>", methods=["GET", "POST"])
@@ -5290,7 +5595,14 @@ def view_ra(id: str):
     # figures disagree in silence. DOMAIN.md §6: surface it, never correct it.
     stored_pb, live_pb, pb_drifted = prev_balance_drift(bill)
     drift_note = ""
-    if pb_drifted:
+    if pb_drifted and is_account_model(bill):
+        drift_note = (
+            f'<div class="form-hint"><span class="fh-icon">&#9888;</span>'
+            f'<span><b>The BOQ running account has moved since this draft took '
+            f'its balance:</b> it carries {_esc(_inr(stored_pb))}, the account '
+            f'now stands at {_esc(_inr(live_pb))}. Use <b>Refresh balance</b> '
+            f'before issuing it.</span></div>')
+    elif pb_drifted:
         drift_note = (
             f'<div class="form-hint"><span class="fh-icon">&#9888;</span>'
             f'<span><b>This bill was issued stating a previous balance of '
@@ -5321,7 +5633,22 @@ def view_ra(id: str):
             f'what a new bill would carry.</span></div>')
 
     pb_html = ""
-    if "prev_balance" in bill:
+    if is_account_model(bill):
+        # 26 Nov 2026: the running-account snapshot, named, never a bare minus.
+        refresh = ""
+        if is_draft(bill):
+            refresh = (f'<form method="POST" action="{url_for("ra.refresh_balance", id=id)}" '
+                       f'style="display:inline;margin-left:.5rem;">'
+                       f'<button class="btn btn-ghost" type="submit">&#8635; Refresh balance'
+                       f'</button></form>')
+        pb_html = (
+            f'<span><b>BOQ balance carried onto this bill '
+            f'({_esc(balance_label(stored_pb))})</b> '
+            f'<span class="ra-tot">{_inr(abs(stored_pb))}</span>{refresh}</span>'
+            f'<span style="color:var(--muted);font-size:.72rem;">'
+            f'running account as on {_esc(bill.get("prev_balance_as_of") or bill.get("date"))}'
+            f'</span>')
+    elif "prev_balance" in bill:
         refs = [str(r) for r in (bill.get("prev_balance_refs") or []) if str(r or "").strip()]
         pb_html = (
             f'<span><b>Previous balance carried onto this bill</b> '
@@ -5352,6 +5679,7 @@ def view_ra(id: str):
     <div class="ra-fact"><b>Against</b><span>{_esc(bill.get('boq_ref'))} &middot; rev {_esc(bill.get('boq_rev_no'))}</span></div>
     <div class="ra-fact"><b>Project</b><span>{_esc(bill.get('project_name'))}</span></div>
     <div class="ra-fact"><b>Status</b><span>{status_badge(bill)}</span></div>
+    {_ti_fact_html(bill)}
     <div class="ra-fact"><b>{"Cancelled on" if is_cancelled(bill) else "Issued on"}</b><span>{_esc((bill.get('cancelled_on') if is_cancelled(bill) else bill.get('issued_on')) or '') or "&mdash;"}</span></div>
   </div>
   <div class="form-section">
@@ -5397,6 +5725,7 @@ def view_ra(id: str):
     <div style="margin-top:.8rem;">
       {rc_add_btn}
       <a class="btn btn-ghost" href="{url_for('receipt.list_receipts', boq=boq_id)}">Project ledger</a>
+      <a class="btn btn-ghost" href="{url_for('receipt.statement', boq=boq_id)}">Statement of account</a>
     </div>
     <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem;">
       Outstanding is computed live from the receipts ledger. The
@@ -5765,7 +6094,15 @@ def print_ra(id: str):
     # on a bill written before the field: silence is the correct rendering of
     # "this document made no such statement".
     prev_balance_html = ""
-    if has_prev_balance and abs(prev_balance) >= 0.005:
+    if is_account_model(bill):
+        # ⚠ 26 Nov 2026, §0 ninety-second block — a bill snapshotted from the
+        #   BOQ's RUNNING ACCOUNT prints the client's wording, below the grand
+        #   total and outside the tax block. Every bill without the mark
+        #   (every bill created before the block) takes the branch below,
+        #   untouched, so its print is byte-identical to the day it issued.
+        prev_balance_html = account_memo_html(grand_total, prev_balance,
+                                              bill.get("prev_balance_as_of"))
+    elif has_prev_balance and abs(prev_balance) >= 0.005:
         refs = [str(r) for r in (bill.get("prev_balance_refs") or []) if str(r or "").strip()]
         refs_note = (" &middot; " + _esc(", ".join(refs))) if refs else ""
         prev_balance_html = f"""

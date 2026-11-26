@@ -77,6 +77,16 @@ WITHOUT_PNL = ("operation-head", "sales-manager", "purchase-manager", "accountan
 #       accountant       PROJECT_PAGE ("b50006d2a63f996b", 72670)
 #       accountant       REGISTER     ("af54c7d7988a0bec", 45371)
 BEFORE = {
+    # ⚠ **THREE PROJECT_PAGE rows RE-BASELINED 26 November 2026** (prod hotfix,
+    #   CLIENT_CHANGES.md §0 ninety-second block): `tilist.py` adds a Payments
+    #   panel (`receipt.view`) and a Tax invoices panel (`invoice.view` or
+    #   `ra.view`) through `projectview.EXTRA_PANELS`. **No P&L content.**
+    #   MEASURED before these literals changed: with EXTRA_PANELS emptied, each
+    #   of the three pages hashed to its old value exactly, and Purchase
+    #   Manager (who holds none of those three permissions) never moved. Old:
+    #       operation-head ("54508dd6ff3714a7", 76523)  +2271
+    #       sales-manager  ("dec7a61b388ce6c7", 72862)  +1586
+    #       accountant     ("3ec8cfcea84c1333", 72941)  +2335
     # ⚠ **RE-BASELINED 29 October 2026 — CLIENT_CHANGES.md §0's fifty-eighth
     #   block, item 3** (attach a loose document by hand). THIS ROW ONLY, out
     #   of all eight: Operation Head is the one role in `WITHOUT_PNL` that
@@ -154,9 +164,9 @@ BEFORE = {
     #       sales-manager    REGISTER ("08984bbd0406f98a", 45563)
     #       purchase-manager REGISTER ("83da2b727d30e013", 44493)
     #       accountant       REGISTER ("59e574c848893a81", 45371)
-    ("operation-head",   PROJECT_PAGE): ("54508dd6ff3714a7", 76523),
+    ("operation-head",   PROJECT_PAGE): ("3c9f6dab3c2d7000", 78794),
     ("operation-head",   REGISTER):     ("67a7c541893469a3", 49298),
-    ("sales-manager",    PROJECT_PAGE): ("dec7a61b388ce6c7", 72862),
+    ("sales-manager",    PROJECT_PAGE): ("99f110f60d288d3d", 74448),
     ("sales-manager",    REGISTER):     ("8df1db3b8bfb4385", 48655),
     ("purchase-manager", PROJECT_PAGE): ("d20c8996abc040bd", 71253),
     # ⚠ The four REGISTER rows carry the TABLE-FIT re-baseline of 30 October
@@ -175,7 +185,7 @@ BEFORE = {
     #   Measured before the literal changed: with the receipt rows suppressed
     #   the page hashed to the old value exactly — no P&L byte reached it.
     #   The value before: ("a2e883a8f8577cc8", 72670)
-    ("accountant",       PROJECT_PAGE): ("3ec8cfcea84c1333", 72941),
+    ("accountant",       PROJECT_PAGE): ("888f39701b9663c4", 75276),
     ("accountant",       REGISTER):     ("bdce6869dde6d41f", 48463),
 }
 

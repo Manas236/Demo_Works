@@ -4026,6 +4026,15 @@ def view_boq(id: str):
                           url_for("proforma.from_boq", boq_id=id), "Proforma Invoice"),
                    _raise("invoice.from_boq",
                           url_for("invoice.from_boq", boq_id=id), "Tax Invoice")),
+            # 26 Nov 2026 (§0 ninety-second block): a payment is recorded
+            # against the BOQ's running account, optionally tagged to a bill.
+            # Links only (`receipt.py` imports `ra.py`, which imports this).
+            _group("Payments",
+                   _raise("receipt.new_receipt",
+                          url_for("receipt.new_receipt", boq=id), "Record payment"),
+                   _raise("receipt.statement",
+                          url_for("receipt.statement", boq=id),
+                          "Statement of account").replace("&#43;&nbsp;", "", 1)),
         ))
         # The reasons are printed, not only put in a tooltip: the owner works
         # from a phone, and a phone has no hover.

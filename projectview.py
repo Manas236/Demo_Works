@@ -1198,6 +1198,14 @@ def _pnl_panel(proj) -> str:
     </div>"""
 
 
+# ── Panels other modules add (26 Nov 2026, CLIENT_CHANGES.md §0 92nd block) ──
+# Callables `f(proj) -> str`, appended at import by a module this one may not
+# import (`tilist.py`, the read module nothing imports). Each answers "" for a
+# reader it shows nothing to, and the join is spliced with no whitespace of its
+# own, so for that reader the page is byte-for-byte what it was.
+EXTRA_PANELS = []
+
+
 @projectview_bp.route("/view/<id>", methods=["GET", "POST"])
 def view_project(id: str):
     proj = STORE.get("projects", {}).get(id)
@@ -1793,7 +1801,7 @@ def view_project(id: str):
         <span class="pm-lbl">Notes</span>
         <span class="pm-val">{P.esc(proj.get('notes')) or '—'}</span>
       </div>
-    </div>{pnl_panel}
+    </div>{pnl_panel}{"".join(f(proj) for f in EXTRA_PANELS)}
 
     <!-- BOQs Panel -->
     <div class="panel">

@@ -1162,6 +1162,17 @@ def print_merged(id: str):
     # Headed TAX INVOICE, so Rule 48's set: `docsheet.COPIES_TAX_INVOICE`,
     # the label right-aligned in the caption band, and the CANCELLED band on
     # every copy because every copy is this same render.
+    # ⚠ 26 Nov 2026, §0 ninety-second block: the BOQ running-account balance
+    #   a set carries is frozen on its SUPPLY leg (`raboth.py`), and prints
+    #   here in `ra.account_memo_html()`'s words against the merged total. A
+    #   set whose supply leg predates the block (no `balance_model` mark)
+    #   prints nothing new, so every existing merged print is unchanged.
+    sup = (STORE.get("ra_bills") or {}).get(str(doc.get("supply_ra_id") or "")) or {}
+    memo = (RA.account_memo_html(float(doc.get("grand_total") or 0.0),
+                                 float(sup.get("prev_balance") or 0.0),
+                                 sup.get("prev_balance_as_of"))
+            if RA.is_account_model(sup) else "")
+
     def _sheet(copy_label: str) -> str:
         return ('<div class="quotation-doc">\n'
                 + DS.sheet_open(title_band="MERGED TAX INVOICE",
@@ -1170,6 +1181,7 @@ def print_merged(id: str):
                 + DS.items_table(columns, rows + totals_rows)
                 + DS.amount_words("Amount in words",
                                   float(doc.get("grand_total") or 0.0))
+                + memo
                 + DS.bank_block()
                 + DS.sig_block(computer_generated=True)
                 + DS.sheet_close()

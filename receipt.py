@@ -237,10 +237,38 @@ def receipts_of_boq(boq_id: str) -> list:
     return rows
 
 
-def _validate(form, bill: dict) -> tuple:
+def _bill_cell(r: dict) -> str:
+    """The register's Bill column: the tag, or that it is against the BOQ."""
+    return f'RA{_esc(r.get("ra_no"))}' if r.get("ra_id") else "BOQ"
+
+
+def _deducted(r: dict) -> float:
+    """TDS + retention held + other deduction on one receipt (not A5's
+    write-off, which keeps its own column)."""
+    return round(sum(float(r.get(k) or 0.0)
+                     for k in ("tds", "retention_held", "other_deduction")), 2)
+
+
+def _money_box(data: dict, key: str, label: str) -> str:
+    """Parse one optional money box into `data[key]`; "" or an error."""
+    v = float(P.parse_money(data.get(key + "_raw") or "") or 0.0)
+    if v < 0:
+        return f"{label} cannot be negative."
+    data[key] = round(v, 2)
+    return ""
+
+
+def _validate(form, bill: dict, boq_id: str = "") -> tuple:
     """
     (data, error) — and **always returns data**, so a rejected form re-renders
     with what the operator typed still in it. `address._validate()`'s contract.
+
+    ⚠ 26 Nov 2026, CLIENT_CHANGES.md §0 ninety-second block: a receipt is
+    recorded against the BOQ (`boq_id`, the whole revision chain) and only
+    OPTIONALLY tagged to one RA bill (`bill`, None when untagged). It carries
+    a type (Against bills / Advance / Retention release) and three deduction
+    figures beside A5's write-off: TDS, retention held and an other deduction
+    whose note is required when it is above nil.
     """
     today = _date.today().isoformat()
     data = {
@@ -251,20 +279,32 @@ def _validate(form, bill: dict) -> tuple:
         "instrument_date": (form.get("instrument_date") or "").strip()[:_MAX_TEXT],
         "notes": (form.get("notes") or "").strip()[:_MAX_NOTES],
         "write_off_raw": (form.get("write_off") or "").strip()[:_MAX_TEXT],
+        "tds_raw": (form.get("tds") or "").strip()[:_MAX_TEXT],
+        "retention_held_raw": (form.get("retention_held") or "").strip()[:_MAX_TEXT],
+        "other_deduction_raw": (form.get("other_deduction") or "").strip()[:_MAX_TEXT],
+        "other_note": (form.get("other_note") or "").strip()[:_MAX_TEXT],
+        "type": (form.get("type") or "against_bills").strip().lower()[:_MAX_TEXT],
+        "ra_tag": str((bill or {}).get("id") or ""),
     }
 
-    # **A receipt may only be recorded against an ISSUED bill**, and this is
-    # checked before anything the operator typed, because it is a fact about the
-    # bill rather than about the form — no correction to the amount or the date
-    # can make a draft receiptable.
-    #
-    # The rule and its wording both live in `ra.can_receipt()`: `/ra/view`
-    # disables its own "Record a payment" control from the same function, and a
-    # guard stated in two places is a guard that ends up meaning two things.
-    # `receipt.py ──► ra.py`, never the reverse (ABOUT.md §2c).
-    allowed, why = RA.can_receipt(bill)
-    if not allowed:
-        return data, why
+    if data["type"] not in RA.RECEIPT_TYPES:
+        return data, "Pick what this payment is: against bills, an advance or a retention release."
+
+    # **A receipt TAGGED to a bill may only be tagged to an ISSUED one**, and
+    # this is checked before anything the operator typed, because it is a fact
+    # about the bill rather than about the form. The rule and its wording both
+    # live in `ra.can_receipt()`: `/ra/view` disables its own control from the
+    # same function. `receipt.py ──► ra.py`, never the reverse (ABOUT.md §2c).
+    if bill:
+        allowed, why = RA.can_receipt(bill)
+        if not allowed:
+            return data, why
+        if data["type"] == "advance":
+            return data, ("An advance is money received before it is billed, so "
+                          "it is not against a bill. Leave the RA bill blank, or "
+                          "pick Against bills.")
+    if not bill and not boq_id:
+        return data, "Choose the BOQ this payment was received against."
 
     if data["mode"] not in RA.RECEIPT_MODES:
         return data, "Pick how the money arrived."
@@ -301,6 +341,20 @@ def _validate(form, bill: dict) -> tuple:
         return data, ("A write-off cannot be negative. It records an amount "
                       "given up, so more money owed is not what it says.")
     data["write_off"] = round(write_off, 2)
+
+    # ── The deductions (26 Nov 2026) ─────────────────────────────────────
+    for key, label in (("tds", "TDS deducted"), ("retention_held", "Retention held"),
+                       ("other_deduction", "Other deduction")):
+        err = _money_box(data, key, label)
+        if err:
+            return data, err
+    if data["other_deduction"] > 0 and not data["other_note"]:
+        return data, "Say what the other deduction is for: the note is required when there is one."
+    if data["type"] == RA.RETENTION_RELEASE and (
+            data["tds"] or data["retention_held"] or data["other_deduction"] or data["write_off"]):
+        return data, ("A retention release records retention being paid back. "
+                      "It carries no deductions of its own; record those on the "
+                      "payment against the bill.")
     return data, ""
 
 
@@ -427,11 +481,51 @@ def _bill_facts(bill: dict, exclude_id: str = None) -> str:
     </div>"""
 
 
+def _account_facts(boq_id: str) -> str:
+    """The BOQ running account above the form (26 Nov 2026): billed, credited,
+    retention receivable and the balance, named and never a bare minus."""
+    if not boq_id:
+        return ""
+    acct = RA.account_of(boq_id)
+    boq = (STORE.get("boqs") or {}).get(boq_id) or {}
+    out = acct["outstanding"]
+    return f"""
+    <div class="ra-meta">
+      <div class="ra-fact"><b>BOQ</b><span>{_esc(boq.get("ref"))} &middot; {_esc(boq.get("project_name"))}</span></div>
+      <div class="ra-fact"><b>Billed (issued)</b><span>{_inr(acct["billed"])}</span></div>
+      <div class="ra-fact"><b>Credited so far</b><span>{_inr(acct["credited"])}</span></div>
+      <div class="ra-fact"><b>Retention receivable</b><span>{_inr(acct["retention_receivable"])}</span></div>
+      <div class="ra-fact"><b>{_esc(RA.balance_label(out))}</b><span>{_inr(abs(out))}</span></div>
+    </div>"""
+
+
+def _tag_options(boq_id: str, selected: str) -> str:
+    """The optional RA tag: every bill on the chain is LISTED; only an issued
+    one may be picked (the others are disabled with the reason)."""
+    opts = ['<option value="">Not tagged to one bill</option>']
+    for rid, b in RA.bills_of(boq_id) if boq_id else []:
+        ok, why = RA.can_receipt(b)
+        sel = " selected" if rid == selected else ""
+        dis = "" if ok else f' disabled title="{_esc(why)}"'
+        opts.append(f'<option value="{_esc(rid)}"{sel}{dis}>RA{_esc(b.get("ra_no"))} '
+                    f'{_esc(b.get("leg"))} &middot; {_esc(b.get("ref"))}</option>')
+    return "".join(opts)
+
+
+def _type_options(selected: str) -> str:
+    sel = str(selected or "against_bills")
+    return "".join(f'<option value="{_esc(t)}"{" selected" if t == sel else ""}>'
+                   f'{_esc(RA.RECEIPT_TYPE_LABELS[t])}</option>' for t in RA.RECEIPT_TYPES)
+
+
 def _form(bill: dict, data: dict, error: str, action: str, back_url: str,
           submit_label: str, exclude_id: str = None, extra_note: str = "",
-          draft: str = "", number_html: str = "") -> str:
-    """The receipt form, shared by add and edit — one form, two entry points."""
-    heading = f"Payment against RA{int(bill.get('ra_no') or 0)}"
+          draft: str = "", number_html: str = "", boq_id: str = "") -> str:
+    """The receipt form, shared by add and edit — one form, two entry points.
+    `bill` is the tagged bill or None; `boq_id` the chain it is recorded on."""
+    boq_id = boq_id or str((bill or {}).get("boq_id") or "")
+    heading = (f"Payment against RA{int(bill.get('ra_no') or 0)}" if bill
+               else "Payment against the BOQ")
     return _shell(heading, f"""
   <div class="page-top">
     <h1>Record a <span>payment</span></h1>
@@ -439,7 +533,8 @@ def _form(bill: dict, data: dict, error: str, action: str, back_url: str,
   </div>
   {_alert(error)}
   {extra_note}
-  {_bill_facts(bill, exclude_id)}
+  {_account_facts(boq_id)}
+  {_bill_facts(bill, exclude_id) if bill else ""}
   <!-- ⚠ enctype is load-bearing — without it request.files is silently empty.
        See the same note on charge.py's form. -->
   <form method="POST" action="{action}" enctype="multipart/form-data">
@@ -454,9 +549,15 @@ def _form(bill: dict, data: dict, error: str, action: str, back_url: str,
                  placeholder="0.00" value="{_esc(data.get("amount_raw"))}"/></div>
       </div>
       <div class="fg2">
+        <div class="form-group"><label for="type">Type</label>
+          <select id="type" name="type">{_type_options(data.get("type"))}</select></div>
+        <div class="form-group"><label for="ra_tag">RA bill (optional)</label>
+          <select id="ra_tag" name="ra_tag">{_tag_options(boq_id, data.get("ra_tag") or "")}</select></div>
+      </div>
+      <div class="fg2">
         <div class="form-group"><label for="mode">Mode</label>
           <select id="mode" name="mode">{_mode_options(data.get("mode"))}</select></div>
-        <div class="form-group"><label for="instrument_ref">Cheque no. / UTR / txn id</label>
+        <div class="form-group"><label for="instrument_ref">Reference no. (cheque / UTR / txn id)</label>
           <input type="text" id="instrument_ref" name="instrument_ref"
                  value="{_esc(data.get("instrument_ref"))}"/></div>
       </div>
@@ -464,14 +565,38 @@ def _form(bill: dict, data: dict, error: str, action: str, back_url: str,
         <div class="form-group"><label for="instrument_date">Instrument date</label>
           <input type="date" id="instrument_date" name="instrument_date"
                  value="{_esc(data.get("instrument_date"))}"/></div>
-        <div class="form-group"><label for="notes">Notes</label>
+        <div class="form-group"><label for="notes">Remarks</label>
           <input type="text" id="notes" name="notes" value="{_esc(data.get("notes"))}"/></div>
       </div>
       <div class="form-hint"><span class="fh-icon">&#8505;</span>
-        <span>The balance left on this bill is worked out from the ledger and is
-        not typed. What gets <b>printed</b> on the next bill is frozen onto that
-        bill when it is raised &mdash; entering a payment here never changes a
-        bill that has already gone out.</span></div>
+        <span>The balance is worked out from the BOQ's running account and is
+        not typed. A payment above what is billed is recorded as entered and
+        carries into the next RA bill as <b>Less: excess received earlier</b>.
+        What gets <b>printed</b> on a bill is frozen onto it when it is raised;
+        entering a payment here never changes a bill that has already gone out.</span></div>
+    </div>
+    <div class="form-section">
+      <div class="section-title">&#9986; Deducted by the client</div>
+      <div class="fg2">
+        <div class="form-group"><label for="tds">TDS deducted</label>
+          <input type="text" id="tds" name="tds" inputmode="decimal"
+                 placeholder="0.00" value="{_esc(data.get("tds_raw"))}"/></div>
+        <div class="form-group"><label for="retention_held">Retention held</label>
+          <input type="text" id="retention_held" name="retention_held" inputmode="decimal"
+                 placeholder="0.00" value="{_esc(data.get("retention_held_raw"))}"/></div>
+      </div>
+      <div class="fg2">
+        <div class="form-group"><label for="other_deduction">Other deduction</label>
+          <input type="text" id="other_deduction" name="other_deduction" inputmode="decimal"
+                 placeholder="0.00" value="{_esc(data.get("other_deduction_raw"))}"/></div>
+        <div class="form-group"><label for="other_note">Other deduction: what for</label>
+          <input type="text" id="other_note" name="other_note"
+                 value="{_esc(data.get("other_note"))}"/></div>
+      </div>
+      <div class="form-hint"><span class="fh-icon">&#8505;</span>
+        <span>Each deduction is credited against the bills with the amount
+        received. Retention held is also tracked as <b>retention receivable</b>
+        until a <b>Retention release</b> payment pays it back.</span></div>
     </div>
     <div class="form-section">
       <div class="section-title">&#9986; What was given up</div>
@@ -483,7 +608,7 @@ def _form(bill: dict, data: dict, error: str, action: str, back_url: str,
       </div>
       <div class="form-hint"><span class="fh-icon">&#9888;</span>
         <span>Use this when the contractor <b>allows the bill short</b> &mdash;
-        billed {_inr(float(bill.get("grand_total") or 0.0))}, allowed less, and
+        billed {_inr(float((bill or {}).get("grand_total") or 0.0)) if bill else "a figure"}, allowed less, and
         the difference is never coming. It comes off <b>Outstanding</b> and is
         kept out of <b>Received</b>, because it is not money that arrived.
         <br/><b>This is not a credit note.</b> It produces no document, carries
@@ -543,16 +668,19 @@ def list_receipts():
         f'<tr><td class="cl-no">{_esc(r.get("ref"))}</td>'
         f'<td class="cl-desc">{_esc(r.get("date"))}</td>'
         f'<td class="cl-desc">{_esc(r.get("project_name"))}</td>'
-        f'<td class="cl-no">RA{_esc(r.get("ra_no"))}</td>'
+        f'<td class="cl-no">{_bill_cell(r)}</td>'
+        f'<td class="cl-unit">{_esc(RA.RECEIPT_TYPE_LABELS[RA.receipt_type_of(r)])}</td>'
         f'<td class="cl-unit">{_esc(RA.RECEIPT_MODE_LABELS.get(str(r.get("mode") or ""), r.get("mode") or ""))}</td>'
         f'<td class="cl-desc">{_esc(r.get("instrument_ref")) or "&mdash;"}</td>'
         f'<td class="cl-amt">{_inr(r.get("amount") or 0.0)}</td>'
         # A5, and an em dash where there is none — see ra.py's panel.
         f'<td class="cl-amt">{_inr(r.get("write_off")) if r.get("write_off") else "&mdash;"}</td>'
+        # 26 Nov 2026: TDS + retention held + other deduction.
+        f'<td class="cl-amt">{_inr(_deducted(r)) if _deducted(r) else "&ndash;"}</td>'
         f'<td><a class="btn btn-ghost" href="{url_for("receipt.edit_receipt", id=rid)}">Edit</a> '
         f'<a class="btn btn-ghost" href="{url_for("receipt.delete_receipt", id=rid)}">Delete</a></td></tr>'
         for rid, r in rows)
-    empty = '<tr><td colspan="9" style="color:var(--muted);">No receipts recorded.</td></tr>'
+    empty = '<tr><td colspan="11" style="color:var(--muted);">No receipts recorded.</td></tr>'
     total = round(sum(float(r.get("amount") or 0.0) for _rid, r in rows), 2)
 
     # The per-bill position, only when the ledger is scoped to one project —
@@ -586,6 +714,7 @@ def list_receipts():
       <span><b>Received</b> <span class="ra-tot">{_inr(total)}</span></span>
       <span><b>Outstanding</b> <span class="ra-tot">{_inr(outstanding)}</span></span>
     </div>
+    {_account_foot(boq_id)}
     <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem;">
       Live figures, across the whole revision chain. What a bill
       <b>printed</b> as its previous balance is frozen on that bill and is not
@@ -604,9 +733,10 @@ def list_receipts():
     <div class="section-title">&#128179; Payments received</div>
     <div class="cl-wrap tbl-fit"><table class="claims">
       <thead><tr><th>Receipt</th><th>Date</th><th>Project</th><th>Bill</th>
-        <th>Mode</th><th>Instrument</th>
+        <th>Type</th><th>Mode</th><th>Instrument</th>
         <th style="text-align:right;">Amount</th>
-        <th style="text-align:right;">Written off</th><th></th></tr></thead>
+        <th style="text-align:right;">Written off</th>
+        <th style="text-align:right;">Deducted</th><th></th></tr></thead>
       <tbody>{body or empty}</tbody>
     </table></div>
     <div class="ra-foot">
@@ -615,44 +745,131 @@ def list_receipts():
   </div>""")
 
 
-@receipt_bp.route("/new", methods=["GET", "POST"])
-def new_receipt():
-    """Record a payment against one RA bill. `?ra=<id>` names the bill."""
-    ra_id = (request.values.get("ra") or "").strip()
-    bill = (STORE.get("ra_bills") or {}).get(ra_id)
+def _account_foot(boq_id: str) -> str:
+    """The BOQ running account under the per-bill position (26 Nov 2026):
+    what the NEXT bill carries, named, with the statement one click away."""
+    acct = RA.account_of(boq_id)
+    out = acct["outstanding"]
+    return f"""
+    <div class="ra-foot">
+      <span><b>Billed (issued)</b> <span class="ra-tot">{_inr(acct["billed"])}</span></span>
+      <span><b>Credited</b> <span class="ra-tot">{_inr(acct["credited"])}</span></span>
+      <span><b>Retention receivable</b> <span class="ra-tot">{_inr(acct["retention_receivable"])}</span></span>
+      <span><b>BOQ account: {_esc(RA.balance_label(out))}</b> <span class="ra-tot">{_inr(abs(out))}</span></span>
+    </div>
+    <div style="margin-top:.6rem;">
+      <a class="btn" href="{url_for("receipt.new_receipt", boq=boq_id)}">&#43; Record payment</a>
+      <a class="btn btn-ghost" href="{url_for("receipt.statement", boq=boq_id)}">Statement of account</a>
+    </div>"""
 
-    if not bill:
-        # No bill chosen — pick one, exactly as `ra.create_ra()` renders a BOQ
-        # picker rather than a blank form. There is no such thing as a receipt
-        # against nothing.
-        # Every bill is LISTED, and only the issued ones offer a Record link —
-        # the refusal rides on the disabled control rather than the row being
-        # dropped. A draft that has silently vanished from this picker is
-        # indistinguishable from one that does not exist.
-        def _pick(rid: str, b: dict) -> str:
-            allowed, why = RA.can_receipt(b)
-            if allowed:
-                return (f'<a class="btn btn-ghost" '
-                        f'href="{url_for("receipt.new_receipt", ra=rid)}">Record</a>')
-            return (f'<span class="btn btn-ghost" style="opacity:.55;'
-                    f'cursor:not-allowed;" title="{_esc(why)}">Record</span>')
 
-        rows = "".join(
-            f'<tr><td class="cl-no">RA{_esc(b.get("ra_no"))}</td>'
-            f'<td class="cl-desc">{_esc(b.get("ref"))}</td>'
-            f'<td class="cl-desc">{_esc(b.get("project_name"))}</td>'
-            f'<td class="cl-amt">{_inr(b.get("grand_total") or 0.0)}</td>'
-            f'<td class="cl-amt">{_inr(RA.outstanding_of(b))}</td>'
-            f'<td>{_pick(rid, b)}</td></tr>'
-            for rid, b in sorted((STORE.get("ra_bills") or {}).items(),
-                                 key=lambda kv: str(kv[1].get("ref") or "")))
-        empty = '<tr><td colspan="6">No RA bills yet.</td></tr>'
-        return _shell("Record a payment", f"""
+def _boq_tips() -> list:
+    """One row per BOQ CHAIN, at its latest revision, for the picker."""
+    seen, out = set(), []
+    for bid, b in sorted((STORE.get("boqs") or {}).items(),
+                         key=lambda kv: str(kv[1].get("ref") or "")):
+        tip = RA.latest_revision(bid) or bid
+        if tip in seen or tip not in (STORE.get("boqs") or {}):
+            continue
+        seen.add(tip)
+        out.append((tip, STORE["boqs"][tip]))
+    return out
+
+
+def _resolve_target(ra_id: str, boq_id: str) -> tuple:
+    """`(bill or None, boq_id)` — a tag names its chain; a BOQ names its tip."""
+    bill = (STORE.get("ra_bills") or {}).get(ra_id) if ra_id else None
+    if bill:
+        return bill, str(bill.get("boq_id") or "")
+    if boq_id and boq_id in (STORE.get("boqs") or {}):
+        return None, boq_id
+    return None, ""
+
+
+def _excess_note(boq_id: str) -> str:
+    """After a save: when the chain now holds more than was billed, say so,
+    in words. A warning, never a block (DOMAIN.md §6)."""
+    out = RA.account_of(boq_id)["outstanding"] if boq_id else 0.0
+    if out < -0.005:
+        return (f"Payment recorded. Excess received on this BOQ: {_inr(-out)}. "
+                f"It is carried into the next RA bill as Less: excess received earlier.")
+    return ""
+
+
+def _record(rid: str, data: dict, bill, boq_id: str, ref: str, fy: str) -> dict:
+    """The stored receipt. Every back-reference is a SNAPSHOT; `boq_id` is the
+    chain it is on (the bill's own revision when tagged)."""
+    boq = (STORE.get("boqs") or {}).get(boq_id) or {}
+    src = bill or boq
+    return {
+        "id": rid, "ref": ref, "fy": fy, "date": data["date"],
+        # The optional tag. "" when the payment is against the BOQ as a whole.
+        "ra_id": str((bill or {}).get("id") or ""),
+        "ra_ref": str((bill or {}).get("ref") or ""),
+        "ra_no": int((bill or {}).get("ra_no") or 0),
+        "leg": str((bill or {}).get("leg") or ""),
+        "boq_id": boq_id,
+        "boq_ref": str((bill or {}).get("boq_ref") or boq.get("ref") or ""),
+        "project_name": str(src.get("project_name") or ""),
+        "account_name": str(src.get("account_name") or ""),
+        "type": data["type"],
+        "amount": data["amount"],
+        # A5. A **second figure**, never folded into `amount` — see
+        # `_validate()`. Absent on every receipt written before
+        # 27 Aug 2026, and 0.0 is what absent means.
+        "write_off": data["write_off"],
+        "tds": data["tds"], "retention_held": data["retention_held"],
+        "other_deduction": data["other_deduction"], "other_note": data["other_note"],
+        "mode": data["mode"],
+        "instrument_ref": data["instrument_ref"],
+        "instrument_date": data["instrument_date"],
+        "notes": data["notes"],
+    }
+
+
+def _picker_page() -> str:
+    """No BOQ and no bill named: pick a BOQ (the ordinary case from 26 Nov
+    2026) or a bill. Every bill is LISTED, and only the issued ones offer a
+    Record link — the refusal rides on the disabled control."""
+    def _pick(rid: str, b: dict) -> str:
+        allowed, why = RA.can_receipt(b)
+        if allowed:
+            return (f'<a class="btn btn-ghost" '
+                    f'href="{url_for("receipt.new_receipt", ra=rid)}">Record</a>')
+        return (f'<span class="btn btn-ghost" style="opacity:.55;'
+                f'cursor:not-allowed;" title="{_esc(why)}">Record</span>')
+
+    boq_rows = "".join(
+        f'<tr><td class="cl-desc">{_esc(b.get("ref"))}</td>'
+        f'<td class="cl-desc">{_esc(b.get("project_name"))}</td>'
+        f'<td class="cl-amt">{_inr(abs(RA.account_of(bid)["outstanding"]))} '
+        f'{_esc(RA.balance_label(RA.account_of(bid)["outstanding"]).lower())}</td>'
+        f'<td><a class="btn btn-ghost" href="{url_for("receipt.new_receipt", boq=bid)}">Record</a></td></tr>'
+        for bid, b in _boq_tips())
+    rows = "".join(
+        f'<tr><td class="cl-no">RA{_esc(b.get("ra_no"))}</td>'
+        f'<td class="cl-desc">{_esc(b.get("ref"))}</td>'
+        f'<td class="cl-desc">{_esc(b.get("project_name"))}</td>'
+        f'<td class="cl-amt">{_inr(b.get("grand_total") or 0.0)}</td>'
+        f'<td class="cl-amt">{_inr(RA.outstanding_of(b))}</td>'
+        f'<td>{_pick(rid, b)}</td></tr>'
+        for rid, b in sorted((STORE.get("ra_bills") or {}).items(),
+                             key=lambda kv: str(kv[1].get("ref") or "")))
+    empty = '<tr><td colspan="6">No RA bills yet.</td></tr>'
+    return _shell("Record a payment", f"""
   <div class="page-top">
     <h1>Record a <span>payment</span></h1>
     <a href="{url_for('receipt.list_receipts')}" class="btn btn-ghost">&#8592; Receipts</a>
   </div>
   {_flash()}
+  <div class="form-section">
+    <div class="section-title">&#128203; Which BOQ was this paid against?</div>
+    <div class="cl-wrap tbl-fit"><table class="claims">
+      <thead><tr><th>BOQ</th><th>Project</th>
+        <th style="text-align:right;">Balance</th><th></th></tr></thead>
+      <tbody>{boq_rows or '<tr><td colspan="4">No BOQs yet.</td></tr>'}</tbody>
+    </table></div>
+  </div>
   <div class="form-section">
     <div class="section-title">&#128203; Which bill was this paid against?</div>
     <div class="cl-wrap tbl-fit"><table class="claims">
@@ -663,20 +880,188 @@ def new_receipt():
     </table></div>
   </div>""")
 
+
+def _posted_tag(form, fallback: str) -> str:
+    """The RA tag: the form's own select when it was drawn, else the URL's."""
+    if "ra_tag" in form:
+        return (form.get("ra_tag") or "").strip()[:64]
+    return fallback
+
+
+def _bal_cell(v: float) -> str:
+    """A running balance, NAMED: never a bare minus (26 Nov 2026)."""
+    if v < -0.005:
+        return f'{_inr(-v)} <span style="color:#15803d;font-size:.72rem;">excess received</span>'
+    if v > 0.005:
+        return f'{_inr(v)} <span style="color:var(--muted);font-size:.72rem;">due</span>'
+    return f'{_inr(0.0)} <span style="color:var(--muted);font-size:.72rem;">settled</span>'
+
+
+@receipt_bp.route("/statement")
+def statement():
+    """
+    The BOQ's STATEMENT OF ACCOUNT (26 Nov 2026, CLIENT_CHANGES.md §0
+    ninety-second block): every billed document as a debit, every receipt as
+    a credit with each deduction shown, the running balance, the retention
+    receivable and the current position. A current-state SCREEN, computed
+    live from `ra.account_of()`; nothing on it is stored, and no printed bill
+    is restated by it. `?boq=<id>`, any revision of the chain.
+    """
+    boq_id = (request.args.get("boq") or "").strip()
+    boq = (STORE.get("boqs") or {}).get(boq_id)
+    if not boq:
+        pick = "".join(
+            f'<tr><td class="cl-desc"><a href="{url_for("receipt.statement", boq=bid)}">'
+            f'{_esc(b.get("ref"))}</a></td><td class="cl-desc">{_esc(b.get("project_name"))}</td>'
+            f'<td class="cl-amt">{_bal_cell(RA.account_of(bid)["outstanding"])}</td></tr>'
+            for bid, b in _boq_tips())
+        return _shell("Statement of account", f"""
+  <div class="page-top">
+    <h1>Statement of <span>account</span></h1>
+    <a href="{url_for('receipt.list_receipts')}" class="btn btn-ghost">&#8592; Receipts</a>
+  </div>
+  {_flash()}
+  <div class="form-section">
+    <div class="section-title">&#128203; Which BOQ?</div>
+    <div class="cl-wrap tbl-fit"><table class="claims">
+      <thead><tr><th>BOQ</th><th>Project</th><th style="text-align:right;">Balance</th></tr></thead>
+      <tbody>{pick or '<tr><td colspan="3">No BOQs yet.</td></tr>'}</tbody>
+    </table></div>
+  </div>""")
+    acct = RA.account_of(boq_id)
+    events = []
+    for d in acct["docs"]:
+        events.append((d["date"], 0, d["ref"], d))
+    for rid, r in acct["receipts"]:
+        events.append((str(r.get("date") or ""), 1, str(r.get("ref") or ""), dict(r, _id=rid)))
+    events.sort(key=lambda e: (e[0], e[1], e[2]))
+
+    bal, body = 0.0, []
+    for date_, kind, _ref, e in events:
+        if kind == 0:
+            bal = round(bal + e["amount"], 2)
+            link = (url_for("ra.view_ra", id=e["id"]) if e["kind"] == "ra"
+                    else url_for("invoice.view_invoice", id=e["id"]))
+            ti = (f' &middot; TI {_esc(e["ti_ref"])}'
+                  if e["kind"] == "ra" and e["ti_ref"] else "")
+            body.append(
+                f'<tr><td class="cl-desc">{_esc(date_)}</td>'
+                f'<td class="cl-desc"><a href="{link}">{_esc(e["ref"])}</a></td>'
+                f'<td class="cl-desc">{_esc(e["label"])}{ti}</td>'
+                f'<td class="cl-amt">{_inr(e["amount"])}</td>'
+                + '<td class="cl-amt"></td>' * 6
+                + f'<td class="cl-amt">{_bal_cell(bal)}</td></tr>')
+            continue
+        typ = RA.receipt_type_of(e)
+        credit = RA.receipt_credit(e)
+        bal = round(bal - credit, 2)
+        amt = float(e.get("amount") or 0.0)
+        tag = f' &middot; RA{_esc(e.get("ra_no"))}' if e.get("ra_id") else ""
+        other = float(e.get("other_deduction") or 0.0) + float(e.get("write_off") or 0.0)
+        note = ""
+        if e.get("other_note"):
+            note = f' <span style="color:var(--muted);font-size:.72rem;">({_esc(e.get("other_note"))})</span>'
+
+        def _c(v):
+            return _inr(v) if v else ""
+        body.append(
+            f'<tr><td class="cl-desc">{_esc(date_)}</td>'
+            f'<td class="cl-desc"><a href="{url_for("receipt.edit_receipt", id=e["_id"])}">'
+            f'{_esc(e.get("ref")) or "(no number)"}</a></td>'
+            f'<td class="cl-desc">{_esc(RA.RECEIPT_TYPE_LABELS[typ])}{tag}{note}</td>'
+            f'<td class="cl-amt"></td>'
+            f'<td class="cl-amt">{_c(0.0 if typ == RA.RETENTION_RELEASE else amt)}</td>'
+            f'<td class="cl-amt">{_c(float(e.get("tds") or 0.0))}</td>'
+            f'<td class="cl-amt">{_c(float(e.get("retention_held") or 0.0))}</td>'
+            f'<td class="cl-amt">{_c(other)}</td>'
+            f'<td class="cl-amt">{_c(credit)}</td>'
+            f'<td class="cl-amt">{_c(amt if typ == RA.RETENTION_RELEASE else 0.0)}</td>'
+            f'<td class="cl-amt">{_bal_cell(bal)}</td></tr>')
+    empty = ('<tr><td colspan="11" style="color:var(--muted);">Nothing billed or '
+             'received on this BOQ yet.</td></tr>')
+    out = acct["outstanding"]
+    return _shell("Statement of account", f"""
+  <div class="page-top">
+    <h1>Statement of account <span>&middot; {_esc(boq.get("ref"))} &middot; {_esc(boq.get("project_name"))}</span></h1>
+    <div style="display:flex;gap:.7rem;">
+      <a href="{url_for('boq.view_boq', id=boq_id)}" class="btn btn-ghost">&#8592; BOQ</a>
+      <a href="{url_for('receipt.list_receipts', boq=boq_id)}" class="btn btn-ghost">Receipts</a>
+      <a href="{url_for('receipt.new_receipt', boq=boq_id)}" class="btn">&#43; Record payment</a>
+    </div>
+  </div>
+  {_flash()}
+  <div class="ra-meta">
+    <div class="ra-fact"><b>Billed (issued)</b><span>{_inr(acct["billed"])}</span></div>
+    <div class="ra-fact"><b>Received</b><span>{_inr(acct["received"])}</span></div>
+    <div class="ra-fact"><b>TDS</b><span>{_inr(acct["tds"])}</span></div>
+    <div class="ra-fact"><b>Retention held</b><span>{_inr(acct["retention_held"])}</span></div>
+    <div class="ra-fact"><b>Other deductions</b><span>{_inr(acct["other"])}</span></div>
+    <div class="ra-fact"><b>Retention receivable</b><span>{_inr(acct["retention_receivable"])}</span></div>
+    <div class="ra-fact"><b>Current position: {_esc(RA.balance_label(out))}</b><span>{_inr(abs(out))}</span></div>
+  </div>
+  <div class="form-section">
+    <div class="section-title">&#128210; Bills and receipts, oldest first</div>
+    <div class="cl-wrap tbl-fit"><table class="claims">
+      <thead><tr><th>Date</th><th>Document</th><th>Particulars</th>
+        <th style="text-align:right;">Billed</th>
+        <th style="text-align:right;">Received</th>
+        <th style="text-align:right;">TDS</th>
+        <th style="text-align:right;">Retention held</th>
+        <th style="text-align:right;">Other</th>
+        <th style="text-align:right;">Total credit</th>
+        <th style="text-align:right;">Retention released</th>
+        <th style="text-align:right;">Balance</th></tr></thead>
+      <tbody>{"".join(body) or empty}</tbody>
+    </table></div>
+    <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem;">
+      Live figures across the whole revision chain. Billed counts ISSUED RA
+      bills (a merged set's round-off included) and tax invoices raised from
+      this BOQ; a draft or cancelled bill is not in the account. Each bill
+      printed the balance it was raised with; that figure is frozen on the
+      bill and is not restated here.
+    </p>
+  </div>""")
+
+
+@receipt_bp.route("/new", methods=["GET", "POST"])
+def new_receipt():
+    """
+    Record a payment. `?boq=<id>` records it against that BOQ's running
+    account (26 Nov 2026); `?ra=<id>` prefills the tag to that bill and
+    records it on the bill's BOQ. Neither: the picker.
+    """
+    url_ra = (request.args.get("ra") or request.form.get("ra") or "").strip()
+    url_boq = (request.args.get("boq") or request.form.get("boq") or "").strip()
+    bill, boq_id = _resolve_target(url_ra, url_boq)
+    if not boq_id:
+        return _picker_page()
+
     today = _date.today().isoformat()
     data = {"date": today, "amount_raw": "", "mode": "neft",
             "instrument_ref": "", "instrument_date": "", "notes": "",
-            "write_off_raw": ""}
+            "write_off_raw": "", "tds_raw": "", "retention_held_raw": "",
+            "other_deduction_raw": "", "other_note": "", "type": "against_bills",
+            "ra_tag": str((bill or {}).get("id") or "")}
     error = ""
 
     # A Resume (formdraft.py, §0 sixty-fourth block, Part 4) only REDRAWS:
     # the typed values come back, nothing is checked, nothing is saved.
     resuming = request.method == "POST" and FD.is_resume(request.form)
-    if resuming:
-        data, _ignored = _validate(request.form, bill)
-    if request.method == "POST" and not resuming:
-        data, error = _validate(request.form, bill)
+    if request.method == "POST":
+        tag_id = _posted_tag(request.form, str((bill or {}).get("id") or ""))
+        tagged = (STORE.get("ra_bills") or {}).get(tag_id) if tag_id else None
+        if tagged is not None and str(tagged.get("boq_id") or "") not in (set(RA.revision_chain(boq_id)) or {boq_id}):
+            tagged = None
+            error = "That RA bill is on another BOQ."
+        if tag_id and tagged is None and not error:
+            error = "That RA bill no longer exists."
+        data, verr = _validate(request.form, tagged, boq_id)
+        if tag_id and not data.get("ra_tag"):
+            data["ra_tag"] = tag_id
+        error = error or ("" if resuming else verr)
+        bill = tagged
 
+    if request.method == "POST" and not resuming:
         # ── B8, OPTIONAL on a receipt. See the form section for CC-2's own
         #    reason. Validated before the record is written so a bad file does
         #    not produce a saved receipt plus an error page; an ABSENT file is
@@ -698,32 +1083,9 @@ def new_receipt():
             error = error or num_err
         if not error:
             rid = new_id()
-            STORE["receipts"][rid] = {
-                "id": rid,
-                "ref": _ref_for(fy, seq_used),
-                "fy": P.fy_of(data["date"]),
-                "date": data["date"],
-                # Every one of these is a SNAPSHOT, stored rather than looked
-                # up, so the ledger still reads as a historical record if the
-                # bill is removed. `ra_id` is the only one that is a key.
-                "ra_id": ra_id,
-                "ra_ref": str(bill.get("ref") or ""),
-                "ra_no": int(bill.get("ra_no") or 0),
-                "leg": str(bill.get("leg") or ""),
-                "boq_id": str(bill.get("boq_id") or ""),
-                "boq_ref": str(bill.get("boq_ref") or ""),
-                "project_name": str(bill.get("project_name") or ""),
-                "account_name": str(bill.get("account_name") or ""),
-                "amount": data["amount"],
-                # A5. A **second figure**, never folded into `amount` — see
-                # `_validate()`. Absent on every receipt written before
-                # 27 Aug 2026, and 0.0 is what absent means.
-                "write_off": data["write_off"],
-                "mode": data["mode"],
-                "instrument_ref": data["instrument_ref"],
-                "instrument_date": data["instrument_date"],
-                "notes": data["notes"],
-            }
+            on_boq = str((bill or {}).get("boq_id") or "") or boq_id
+            STORE["receipts"][rid] = _record(rid, data, bill, on_boq,
+                                             _ref_for(fy, seq_used), P.fy_of(data["date"]))
             DN.note_used(DN.RCPT, fy, seq_used)
             DN.record_override(STORE["receipts"][rid], _ref_for(fy, default_seq),
                                STORE["receipts"][rid]["ref"], _actor_id())
@@ -733,21 +1095,30 @@ def new_receipt():
             if has_file:
                 attachment.save(upload, "receipt", rid)
 
-            note = _overpay_note(bill, data["amount"], exclude_id=rid,
-                                 write_off=data["write_off"])
-            return redirect(url_for("ra.view_ra", id=ra_id,
+            if bill:
+                note = _overpay_note(bill, data["amount"], exclude_id=rid,
+                                     write_off=data["write_off"])
+                return redirect(url_for("ra.view_ra", id=bill["id"],
+                                        msg=note or "Payment recorded.",
+                                        type="error" if note else "success"))
+            note = _excess_note(on_boq)
+            return redirect(url_for("receipt.statement", boq=on_boq,
                                     msg=note or "Payment recorded.",
                                     type="error" if note else "success"))
 
+    back = (url_for("ra.view_ra", id=bill["id"]) if bill
+            else url_for("boq.view_boq", id=boq_id))
+    action = (url_for("receipt.new_receipt", ra=bill["id"]) if bill and url_ra
+              else url_for("receipt.new_receipt", boq=boq_id))
     return _form(bill, data, error,
-                 action=url_for("receipt.new_receipt", ra=ra_id),
-                 back_url=url_for("ra.view_ra", id=ra_id),
+                 action=action, back_url=back,
                  submit_label="Record payment",
                  draft=FD.script('form[action*="/receipt/new"]', "receipt",
                                  resumed=resuming),
                  number_html=_number_html(data.get("date") or today,
                                           request.form.get("doc_no_seq")
-                                          if request.method == "POST" else ""))
+                                          if request.method == "POST" else ""),
+                 boq_id=boq_id)
 
 
 @receipt_bp.route("/edit/<id>", methods=["GET", "POST"])
@@ -773,6 +1144,11 @@ def edit_receipt(id: str):
 
     ra_id = str(rec.get("ra_id") or "")
     bill = (STORE.get("ra_bills") or {}).get(ra_id) or {}
+    # 26 Nov 2026: an UNTAGGED receipt is on its BOQ's account with no bill.
+    boq_id = str(rec.get("boq_id") or bill.get("boq_id") or "")
+
+    def _raw(k):
+        return f'{float(rec.get(k) or 0.0):g}' if rec.get(k) else ""
     data = {
         "date": str(rec.get("date") or ""),
         "amount_raw": f'{float(rec.get("amount") or 0.0):g}',
@@ -782,6 +1158,10 @@ def edit_receipt(id: str):
         "notes": str(rec.get("notes") or ""),
         "write_off_raw": (f'{float(rec.get("write_off") or 0.0):g}'
                           if rec.get("write_off") else ""),
+        "tds_raw": _raw("tds"), "retention_held_raw": _raw("retention_held"),
+        "other_deduction_raw": _raw("other_deduction"),
+        "other_note": str(rec.get("other_note") or ""),
+        "type": RA.receipt_type_of(rec), "ra_tag": ra_id,
         # B8 — so the form can list what is already attached and offer to
         # remove it. Display only; nothing here is written back to the record.
         "id": id,
@@ -801,8 +1181,18 @@ def edit_receipt(id: str):
                 f'difference will be flagged on each of them.</span></div>')
 
     if request.method == "POST":
-        data, error = _validate(request.form, bill)
+        tag_id = _posted_tag(request.form, ra_id)
+        tagged = (STORE.get("ra_bills") or {}).get(tag_id) if tag_id else None
+        tag_err = ""
+        if tagged is not None and boq_id and \
+                str(tagged.get("boq_id") or "") not in (set(RA.revision_chain(boq_id)) or {boq_id}):
+            tagged, tag_err = None, "That RA bill is on another BOQ."
+        if tag_id and tagged is None and not tag_err:
+            tag_err = "That RA bill no longer exists."
+        data, error = _validate(request.form, tagged, boq_id)
+        error = tag_err or error
         data["id"] = id
+        bill = tagged or {}
 
         # B8 — an edit may add another proof of payment. Still optional, for
         # the same reason it is optional at creation.
@@ -830,6 +1220,16 @@ def edit_receipt(id: str):
             rec["fy"] = P.fy_of(data["date"])
             rec["amount"] = data["amount"]
             rec["write_off"] = data["write_off"]
+            # 26 Nov 2026: the type, the tag and the deductions.
+            for k in ("type", "tds", "retention_held", "other_deduction", "other_note"):
+                rec[k] = data[k]
+            rec["ra_id"] = str(bill.get("id") or "")
+            rec["ra_ref"] = str(bill.get("ref") or "")
+            rec["ra_no"] = int(bill.get("ra_no") or 0)
+            rec["leg"] = str(bill.get("leg") or "")
+            if bill.get("boq_id"):
+                rec["boq_id"] = str(bill.get("boq_id"))
+                rec["boq_ref"] = str(bill.get("boq_ref") or rec.get("boq_ref") or "")
             rec["mode"] = data["mode"]
             rec["instrument_ref"] = data["instrument_ref"]
             rec["instrument_date"] = data["instrument_date"]
@@ -840,20 +1240,28 @@ def edit_receipt(id: str):
             if has_file:
                 attachment.save(upload, "receipt", id)
 
-            over = _overpay_note(bill, data["amount"], exclude_id=id,
-                                 write_off=data["write_off"])
-            return redirect(url_for("ra.view_ra", id=ra_id,
-                                    msg=over or "Receipt updated.",
-                                    type="error" if over else "success"))
+            if bill:
+                over = _overpay_note(bill, data["amount"], exclude_id=id,
+                                     write_off=data["write_off"])
+                return redirect(url_for("ra.view_ra", id=bill["id"],
+                                        msg=over or "Receipt updated.",
+                                        type="error" if over else "success"))
+            note = _excess_note(rec.get("boq_id"))
+            return redirect(url_for("receipt.statement", boq=rec.get("boq_id"),
+                                    msg=(note.replace("Payment recorded.", "Receipt updated.")
+                                         if note else "Receipt updated."),
+                                    type="error" if note else "success"))
 
-    if not bill:
+    if not bill and (ra_id or not boq_id):
         return redirect(url_for("receipt.list_receipts",
                                 msg="The bill this receipt was filed against is gone.",
                                 type="error"))
 
-    return _form(bill, data, error,
+    return _form(bill or None, data, error,
                  action=url_for("receipt.edit_receipt", id=id),
-                 back_url=url_for("ra.view_ra", id=ra_id),
+                 back_url=(url_for("ra.view_ra", id=ra_id) if bill
+                           else url_for("receipt.statement", boq=boq_id)),
+                 boq_id=boq_id,
                  submit_label="Save receipt", exclude_id=id, extra_note=note,
                  # A receipt saved before receipts were numbered carries no
                  # ref; it is not handed one by an edit, so no box is drawn.
@@ -898,6 +1306,8 @@ def delete_receipt(id: str):
         # Again: no RA bill is touched. A bill that stated a balance including
         # this money goes on stating it.
         back = (url_for("ra.view_ra", id=ra_id) if ra_id in (STORE.get("ra_bills") or {})
+                else url_for("receipt.statement", boq=rec.get("boq_id"))
+                if rec.get("boq_id") in (STORE.get("boqs") or {})
                 else url_for("receipt.list_receipts"))
         sep = "&" if "?" in back else "?"
         return redirect(f"{back}{sep}msg=Receipt+{rec.get('ref')}+deleted.&type=success")
@@ -914,6 +1324,19 @@ def delete_receipt(id: str):
             f'not restate a document after the fact. Each will show the '
             f'difference on its own page instead.')
 
+    # 26 Nov 2026: an untagged receipt is against its BOQ, not a bill.
+    if ra_id:
+        target_html = (f"against <b>RA{_esc(rec.get('ra_no'))}</b> "
+                       f"({_esc(rec.get('ra_ref'))})")
+        goes_back = (f"That amount goes back onto the outstanding balance of "
+                     f"RA{_esc(rec.get('ra_no'))}.")
+        keep_url = url_for('ra.view_ra', id=ra_id)
+    else:
+        target_html = f"against BOQ <b>{_esc(rec.get('boq_ref'))}</b>"
+        goes_back = "That amount goes back onto the BOQ's running account."
+        keep_url = (url_for('receipt.statement', boq=rec.get('boq_id'))
+                    if rec.get('boq_id') else url_for('receipt.list_receipts'))
+
     return _shell("Delete receipt", f"""
   <div class="page-top"><h1>Delete <span>{_esc(rec.get('ref'))}</span></h1></div>
   <div class="del-box">
@@ -921,9 +1344,8 @@ def delete_receipt(id: str):
     <div class="del-line">
       You are about to delete receipt <b>{_esc(rec.get('ref'))}</b> &mdash;
       <b>{_inr(rec.get('amount') or 0.0)}</b> received on
-      {_esc(rec.get('date'))} against <b>RA{_esc(rec.get('ra_no'))}</b>
-      ({_esc(rec.get('ra_ref'))}).<br/><br/>
-      That amount goes back onto the outstanding balance of RA{_esc(rec.get('ra_no'))}.
+      {_esc(rec.get('date'))} {target_html}.<br/><br/>
+      {goes_back}
       {later_html}
     </div>
   </div>
@@ -931,5 +1353,5 @@ def delete_receipt(id: str):
   <form method="POST" action="{url_for('receipt.delete_receipt', id=id)}"
         style="display:flex;gap:.7rem;">
     <button type="submit" class="btn">Delete receipt</button>
-    <a href="{url_for('ra.view_ra', id=ra_id)}" class="btn btn-ghost">Keep it</a>
+    <a href="{keep_url}" class="btn btn-ghost">Keep it</a>
   </form>""")

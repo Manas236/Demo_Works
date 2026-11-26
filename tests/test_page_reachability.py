@@ -68,6 +68,12 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 # in-memory `deque(maxlen=500)` diagnostic is not an audit trail.
 # ═════════════════════════════════════════════════════════════════════════════
 NO_INBOUND_LINK_BY_DESIGN = {
+    # ── 26 Nov 2026, CLIENT_CHANGES.md §0 92nd block ──
+    "tilist.list_all":
+        "linked from the dashboard card and the project panel, which tilist.py "
+        "adds through `dashboard.EXTRA_CARDS` / `projectview.EXTRA_PANELS` — a "
+        "hook this static walk cannot follow, because NOTHING imports tilist.py "
+        "by design. tests/test_hotfix_ti_list.py follows the links.",
     # ── Pre-session: you arrive here, you are not sent here from a page ──
     "auth.login":
         "pre-session. `auth._standalone()` draws it with no nav at all, because "

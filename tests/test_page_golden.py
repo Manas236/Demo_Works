@@ -495,8 +495,8 @@ PAGES = {
     #       ("855698a7b62a425d", 109810,
     #        {"head": "024abb845bc90f71", "shell": "a1e6c63a6d4c6ac2",
     #         "chrome": "98789be45a2abed2", "main": "3e9d91230374421e"})
-    ("dashboard",       "/"):                          ("c4c01d81cdd09b81", 109860,   # was a1c007c761cd194f (fallback phone 8898606303, 23 Nov 2026)
-        {"head": "024abb845bc90f71", "shell": "a1e6c63a6d4c6ac2", "chrome": "98789be45a2abed2", "main": "7736b8de7b7a3d9d"}),   # was af5042bbe07aad09 (fallback phone 8898606303, 23 Nov 2026); §0 66th ruling 4: moved=['main'], +50 bytes
+    ("dashboard",       "/"):                          ("c408cbe27e3fbd83", 110777,   # was c4c01d81cdd09b81 / 109860 before the TI card, 26 Nov 2026; before that a1c007c761cd194f (fallback phone 8898606303, 23 Nov 2026)
+        {"head": "024abb845bc90f71", "shell": "a1e6c63a6d4c6ac2", "chrome": "98789be45a2abed2", "main": "54f2cfab760a9b2d"}),  # ⚠ 26 Nov 2026 hotfix (§0 92nd block): MEASURED, not trusted: with `dashboard.EXTRA_CARDS` / `projectview.EXTRA_PANELS` emptied the page hashed to the old value exactly; the move is tilist.py's panel(s) only. main was 7736b8de7b7a3d9d; before that af5042bbe07aad09 (fallback phone 8898606303, 23 Nov 2026); §0 66th ruling 4: moved=['main'], +50 bytes
     ("quotations",      "/quotation/"):                ("f7af9a508c3c8d73", 70825,
         {"head": "6a1ba8490f2cdcd0", "shell": "a1e6c63a6d4c6ac2", "chrome": "428580664f0626bf", "main": "7ec3c661ae9cc372"}),   # §0 59th B1: moved=['chrome'], -8 bytes
     # ⚠ re-baselined 17 November 2026 — `main` ONLY, +77 bytes (§0
@@ -527,8 +527,8 @@ PAGES = {
     # `cascade.CASCADE_STYLES`, loaded by receipt.py's shared `_shell()` so the
     # delete confirmation can draw its impact block); `shell`, `chrome` and
     # `main` are byte-identical, so the register itself did not change.
-    ("receipts",        "/receipt/"):                  ("6159990512cabc77", 90092,
-        {"head": "5dba095cb4b0893a", "shell": "a1e6c63a6d4c6ac2", "chrome": "3c4364586ec6edbd", "main": "3ac3f9c07d30187e"}),   # table fit 30 Oct 2026: moved=['head', 'main'], +3027 bytes
+    ("receipts",        "/receipt/"):                  ("6ce44f890351878f", 90226,   # was 6159990512cabc77 / 90092
+        {"head": "5dba095cb4b0893a", "shell": "a1e6c63a6d4c6ac2", "chrome": "3c4364586ec6edbd", "main": "6b1d244405158939"}),   # ⚠ 26 Nov 2026 hotfix (§0 92nd block): moved=['main'], +134 bytes, the register's Type and Deducted columns. MEASURED: HEAD's receipt.py against this tree hashed to the old value exactly. main was 3ac3f9c07d30187e.   # table fit 30 Oct 2026: moved=['head', 'main'], +3027 bytes
     ("clients",         "/client/"):                   ("ec3d07c8ad343590", 75553,
         {"head": "988fb2a12fb791bb", "shell": "a1e6c63a6d4c6ac2", "chrome": "8c53e352bfe5210d", "main": "6da1dc1aca0606c4"}),   # table fit 30 Oct 2026: moved=['head', 'main'], +3092 bytes
     # ⚠ re-baselined 17 November 2026 — `main` ONLY, +91 bytes (§0
@@ -731,8 +731,8 @@ PAGES = {
     #       ("570dc5cb4004f505", 103543,
     #        {"head": "0565b7d2103f190b", "shell": "a1e6c63a6d4c6ac2",
     #         "chrome": "7ea32f8551745f31", "main": "e1a130fd2aa325aa"})
-    ("project page",    f"/projects/view/{GOLD_PROJECT}"): ("a93a0aaaf3f289c6", 106883,
-        {"head": "0565b7d2103f190b", "shell": "a1e6c63a6d4c6ac2", "chrome": "7ea32f8551745f31", "main": "69bc0f764b72f780"}),   # §0 69th items 1-2: moved=['main'], +3340 bytes
+    ("project page",    f"/projects/view/{GOLD_PROJECT}"): ("12293c61796d6937", 109218,   # was a93a0aaaf3f289c6 / 106883
+        {"head": "0565b7d2103f190b", "shell": "a1e6c63a6d4c6ac2", "chrome": "7ea32f8551745f31", "main": "1ffae5c7ed81cfdb"}),   # ⚠ 26 Nov 2026 hotfix (§0 92nd block): moved=['main'], +2335 bytes, the Payments and Tax invoices panels. MEASURED: with `projectview.EXTRA_PANELS` emptied the page hashed to the old value exactly. main was 69bc0f764b72f780 (§0 69th items 1-2, +3340 bytes)
     # ⚠ `employees` keeps the TABLE-FIT baseline of 30 October 2026 (a121953):
     #   the sixty-third block did not move this row, the table fit did
     #   (+3103 bytes, moved=['head', 'main']). Verified three-way against

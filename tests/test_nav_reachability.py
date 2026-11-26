@@ -295,6 +295,11 @@ UNLINKED_ON_PURPOSE = {
     "auth.account": "on the user chip in the nav, not a menu entry",
     # The landing page is the nav brand.
     "dashboard.index": "the nav brand IS this link",
+    # 26 Nov 2026 (CLIENT_CHANGES.md §0 92nd block). Per-record pages, not
+    # registers: a statement is OF one BOQ, and the tax-invoice list is opened
+    # from the dashboard card and the project panel it summarises.
+    "receipt.statement": "per BOQ: linked from the BOQ, project, RA and receipts pages",
+    "tilist.list_all":   "opened from the dashboard's Tax invoices card and the project panel",
     # Administration lives behind the Users & Access card, which is a launcher
     # entry — these are its own sub-pages.
     "auth.list_roles":   "reached from /users, its parent",

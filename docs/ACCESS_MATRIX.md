@@ -6,7 +6,7 @@
 > `auth.BUILTIN_ROLES`. Regenerate it after any change to a role:
 > `python tools/dump_access_matrix.py`.
 
-**7 roles · 93 permissions · 227 classified endpoints.**
+**7 roles · 93 permissions · 230 classified endpoints.**
 
 ---
 
@@ -376,13 +376,13 @@ Read off the live route registry, so it cannot drift from what the application a
 | `measurement.approve` | `approval.approve_measurement`, `approval.reject_measurement` |
 | `ra.view` | `merged_ra.list_merged`, `merged_ra.view_merged`, `ra.list_ras`, `ra.view_ra` |
 | `ra.create` | `docimport.apply_ra`, `docimport.preview_ra`, `docimport.upload_ra`, `merged_ra.create_merged`, `ra.create_ra`, `raboth.create_both` |
-| `ra.edit` | `ra.edit_ra`, `ra.fill_hsn` |
+| `ra.edit` | `ra.edit_ra`, `ra.fill_hsn`, `ra.refresh_balance` |
 | `ra.delete` | `ra.delete_ra` |
 | `ra.issue` | `ra.issue_ra` |
 | `ra.cancel` | `merged_ra.cancel_merged`, `ra.cancel_ra` |
 | `ra.print` | `merged_ra.print_merged`, `ra.print_ra` |
 | `ra.approve` | `approval.approve_merged_ra`, `approval.approve_ra`, `approval.reject_merged_ra`, `approval.reject_ra` |
-| `receipt.view` | `attachment.download_receipt`, `attachment.view_receipt`, `receipt.list_receipts` |
+| `receipt.view` | `attachment.download_receipt`, `attachment.view_receipt`, `receipt.list_receipts`, `receipt.statement` |
 | `receipt.create` | `receipt.new_receipt` |
 | `receipt.edit` | `receipt.edit_receipt` |
 | `receipt.delete` | `attachment.delete_receipt`, `receipt.delete_receipt` |
@@ -395,7 +395,7 @@ Read off the live route registry, so it cannot drift from what the application a
 | `proforma.view` | `proforma.list_proformas`, `proforma.view_proforma` |
 | `proforma.create` | `docimport.apply_proforma`, `docimport.preview_proforma`, `docimport.upload_proforma`, `proforma.create_proforma`, `proforma.create_standalone`, `proforma.edit_proforma`, `proforma.fill_hsn`, `proforma.from_boq`, `proforma.pictures` |
 | `proforma.delete` | `proforma.delete_proforma` |
-| `invoice.view` | `invoice.list_invoices`, `invoice.view_invoice` |
+| `invoice.view` | `invoice.list_invoices`, `invoice.view_invoice`, `tilist.list_all` |
 | `invoice.create` | `invoice.create_invoice`, `invoice.fill_hsn`, `invoice.from_boq` |
 | `invoice.cancel` | `invoice.cancel_invoice` |
 | `invoice.approve` | `approval.approve_invoice`, `approval.reject_invoice` |

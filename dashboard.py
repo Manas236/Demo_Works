@@ -1814,6 +1814,14 @@ def _activity_html(m) -> str:
     return out
 
 
+# ── Cards other modules add (26 Nov 2026, CLIENT_CHANGES.md §0 92nd block) ──
+# Callables `f() -> str`, appended at import by `tilist.py` (which nothing
+# imports). Each answers "" for a reader it shows nothing to; the join is
+# spliced with no whitespace of its own, so for that reader the page is
+# byte-for-byte what it was.
+EXTRA_CARDS = []
+
+
 def _progress_html(m) -> str:
     """
     Claimed against approved, per project — a bar each, most recent first.
@@ -2068,7 +2076,8 @@ def _chain_html(m) -> str:
     tiles    = _chain_tiles_html(m)
     activity = _activity_html(m)
     progress = _progress_html(m)
-    if not (tiles or activity or progress):
+    extra    = "".join(f() for f in EXTRA_CARDS)
+    if not (tiles or activity or progress or extra):
         return ""
 
     panels = ""
@@ -2125,7 +2134,7 @@ def _chain_html(m) -> str:
             <span class="zn-sub">basic value, taxes extra</span>
           </div>
 {tiles}
-{panels}
+{panels}{extra}
         </div>"""
 
 

@@ -225,6 +225,14 @@ def create_set(boq: dict, supply_claims: list, install_claims: list,
                                 tax_invoice_ref=RA.NO_TAX_INVOICE,
                                 round_on=False, **fields)
             rec[BOTH_KEY] = sid
+            # ⚠ 26 Nov 2026 (§0 ninety-second block): the set's carried balance
+            #   is frozen ONCE, on the supply leg (built first, before anything
+            #   of this set is issued). The installation leg is built after the
+            #   supply leg is issued, so its own snapshot would count that leg
+            #   as already billed; and a balance stated on both legs would be
+            #   stated twice. The merged print reads the supply leg's figure.
+            if leg == "installation":
+                rec["prev_balance"], rec["prev_balance_refs"] = 0.0, []
             # Above the BOQ quantity (§0 81st block): each leg carries its own
             # rows and the set's one reason; a leg within it carries no key.
             BX.stamp(rec, (excess or {}).get(leg) or [], excess_reason)

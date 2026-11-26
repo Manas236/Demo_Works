@@ -255,6 +255,12 @@ app.register_blueprint(docimport_bp)          # Mounted at /import — REQUIRED 
                                               # Import from Excel button
                                               # (url_for("docimport.upload_<kind>"))
 app.register_blueprint(settings_bp)           # Mounted at /settings
+# 26 Nov 2026 (CLIENT_CHANGES.md §0 92nd block): every tax invoice in one
+# read-only list, the project panel and the dashboard card. A top-level READ
+# module NOTHING ELSE imports; `register()` adds its blueprint and its two
+# panel hooks (`projectview.EXTRA_PANELS`, `dashboard.EXTRA_CARDS`).
+import tilist                                  # noqa: E402
+tilist.register(app)                          # Mounted at /tax-invoices
 app.register_blueprint(auth_bp)               # Mounted at / — /login, /setup,
                                               # /account, /users, /roles.
 

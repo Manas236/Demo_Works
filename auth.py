@@ -1019,6 +1019,9 @@ ROUTE_PERMISSIONS = {
     # invoice, text fields only; every change logged.
     "ra.edit_text":               "invoice.edit_issued",   # was ra.edit until 2 Nov 2026 (Part 3)
     "ra.issue_ra":                "ra.issue",
+    # 26 Nov 2026 (§0 ninety-second block): re-take a DRAFT's carried balance
+    # from the BOQ running account. A write, on the draft's own edit grant.
+    "ra.refresh_balance":         "ra.edit",
     "ra.cancel_ra":               "ra.cancel",
     "ra.print_ra":                "ra.print",
 
@@ -1047,6 +1050,8 @@ ROUTE_PERMISSIONS = {
 
     # ── Money in ─────────────────────────────────────────────────────────────
     "receipt.list_receipts":      "receipt.view",
+    "receipt.statement":          "receipt.view",
+    "tilist.list_all":            "invoice.view",   # 26 Nov 2026, every tax invoice (rows gated per kind)   # 26 Nov 2026, the BOQ statement of account
     "receipt.new_receipt":        "receipt.create",
     "receipt.edit_receipt":       "receipt.edit",
     "receipt.delete_receipt":     "receipt.delete",

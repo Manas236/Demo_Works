@@ -441,7 +441,8 @@ Consequences you must respect when editing:
 | [sheetimport.py](sheetimport.py) | 1397 | **The workbook reader — a LEAF that imports nothing from the app.** Bytes and a filename in, plain dicts out: format by leading bytes, the 5 MB / 50 MB-inflated caps, defusedxml or refuse, `.xlsm` refused, the header and its guessed mapping, the row rules (lines, spec headers, sections, dropped totals, flags) and the totals check. `openpyxl` and `xlrd` are imported **inside functions only** — `photo.py`'s arrangement — so a box without them boots. `tests/test_import_directions.py` holds the leaf and that it is the only module that may name a workbook reader. ⚠ **From 6 October 2026 (the §0 forty-fourth block) it also ADVISES** — `advise()`, pure, `(target, reason)` per column; `advise_mapping()` / `advised_mapping()` over a sheet — and **reads names** (`detect_names()`), a **discount %**, a **net rate** (check only) and a **remark** column; only TICKED columns are read for a line's data, flags and needs. Still imports nothing from the app. ⚠ **From 6 October 2026, later (the §0 forty-fifth block) `build()` has TWO MODES**: the default reads a sheet **as it is** — blank is `None`, 0 is 0, text in a numeric column is kept in the line's remark, nothing is a need or a block and a mismatch keeps the rate (§5 `/boq/import`, *As it is*) — and `build(…, guided=True)` is the 30 September rules, which only `workorder.py` passes. ⚠ **From 7 October 2026 (the §0 forty-sixth block) it holds the quantity-0 ROW PREDICATE** — `qty0_unpriced(qty, figures)`, pure, called by `workorder._drop_qty0()` and `boqimport.drop_qty0()` alike — and every priced line carries `price_figures`, the sheet's own ticked rates (unit, base, net) and amounts. `build()` still returns every line, quantity 0 or not. ⚠ **From 18 October 2026 it also carries a SCHEMA half (§7 of the file)** — `target()`, `schema_header()` / `schema_guess()` / `schema_problems()` / `schema_rows()` / `schema_signature()` / `schema_pick()` and the four cell readers `cell_text` / `cell_code` / `cell_number` / `cell_date` — what every OTHER document's import shares; the BOQ half above it is untouched. Still no import from the app, and a test pins that the new section adds none. |
 | [importstage.py](importstage.py) | 98 | **The staged Excel upload — ONE mechanism, and a LEAF** (5 October 2026, CLIENT_CHANGES.md §0 forty-second block, fix 1). `purge()`, `own()` and `cap_per_user()` moved out of `boqimport.py` verbatim and parameterised by collection: token-keyed, owned, 24 hours, three per user, a persisted STORE collection. `boqimport.py` calls it with `boq_imports`, `workorder.py` with `wo_imports`. Imports `store` and nothing else (a whitelist test). §3 *BOQ import staging*. |
 | [ra.py](ra.py) | 3903 | **Running Account bills.** Claims against a BOQ revision, with the entry form. Carries a tax block per DOMAIN.md §4, computed **per rate slab** off each claim's own `gst_rate` — see §5. Also owns the **receipts arithmetic** — `received_against` / `written_off_against` / `outstanding_of` / `previous_balance` — because `create_ra()` has to snapshot the carried balance at save, which puts it upstream of `receipt.py`. From 4 Oct 2026 `/ra/create` also raises a bill FROM ticked challans (capped at their dispatch) or FROM the measurement (the unbilled remainder), writing `source_dc_ids` / `source_ms_ids` once — §5 `/ra`. ⚠ **`approved_rates()` is the NET rate from 6 October 2026** (`boq.net_rate()`, the §0 forty-fourth block, R3): what a claim is prefilled with and frozen at; a bill already saved does not move. |
-| [receipt.py](receipt.py) | 809 | **Payments RECEIVED against an RA bill.** Its own collection; never a list on the bill or the BOQ. Carries the A5 **`write_off`** beside `amount` — §2-A5. Imports `ra.py`; `ra.py` links back with `url_for` only. |
+| [tilist.py](tilist.py) | 343 | **Every tax invoice, from every source, in one read-only list** (26 Nov 2026, CLIENT_CHANGES.md §0 ninety-second block). `rows()` reads `invoices`, `ra_bills` (own `tax_invoice_ref`, never `ra.NO_TAX_INVOICE`) and `merged_ras` raw, one row each; cancelled and draft rows listed, left out of totals. `/tax-invoices/` (`invoice.view`), the project page's Payments and Tax invoices panels, the dashboard's Tax invoices card. ⚠ **A top-level READ module that NOTHING imports** — `app.py` calls `tilist.register(app)`, which appends to `projectview.EXTRA_PANELS` and `dashboard.EXTRA_CARDS`; each panel answers "" for a reader without its permission, so their page is byte-identical. Imports `ra` (sentinel and running account), auth, chrome, dashboard, projectview, store, pipeline. |
+| [receipt.py](receipt.py) | 809 | **Payments RECEIVED against a BOQ's running account, optionally tagged to one RA bill** (from 26 Nov 2026, §0 ninety-second block: type, TDS, retention held, other deduction; `/receipt/new?boq=` or `?ra=`; `/receipt/statement?boq=` the statement of account). Earlier: **Payments RECEIVED against an RA bill.** Its own collection; never a list on the bill or the BOQ. Carries the A5 **`write_off`** beside `amount` — §2-A5. Imports `ra.py`; `ra.py` links back with `url_for` only. |
 | [client.py](client.py) | 603 | **Client-wise segregation and party edits.** A ledger grouping BOQs by client, providing total value and outstanding balances across all their RA claims. Includes near-duplicate detection. |
 | [project.py](project.py) | 675 | **Project entity and management.** Top-level entity representing a commercial engagement. Groups BOQs, PIs, and POs. ⚠ **Its site comes from the ADDRESS BOOK from 30 Aug 2026** — `site_address_id` is the join, `site_address` is demoted to the label snapshot, and the form is a picker with no free-text fallback. Reads `SITE_TYPES` from `address.py`; never defines its own. ⚠ **8 October 2026 (C6):** the register carries one more line for a holder of `project.pnl` — *"Cost not tagged to any project"* — through `_untagged_line()`, which imports `auth` and `pnl` **inside the function only**, so the module is still the leaf the import table holds it to. |
 | [projectview.py](projectview.py) | 894 | **Project Detail Page.** ⚠ **Its POST branch ATTACHES and DETACHES a BOQ from 9 September 2026** (§7 gap 33) &mdash; both walk `ra.revision_chain()` and move the **whole chain**, and both sit behind the per-view `project.edit` guard because the endpoint itself is classified `project.view`. Detach exists because there is **no `/boq/edit` route**, so without it a schedule filed against the wrong project was filed there permanently. Displays grouped documents attached to a project without showing any figure that only exists by combining two panels. ⚠ **The margin / project-total / net prohibition is UNCHANGED**; each panel still adds its own one column up, which five of them always did. Imports `project.py` for `site_drift()` and `others_on_site()`, and &mdash; 30 Aug 2026, fifth pass &mdash; `attendance.py` and `settings.py` for the **Site Labour** section (§5). ⚠ **That section renders TWO labelled groups from 30 Aug 2026 (sixth pass)** &mdash; *booked to this project* and *at this site, unattributed* &mdash; **summed separately and never added together**, with the ambiguity note now conditional on the second group being non-empty. ⚠ **6 October 2026 (the §0 forty-fourth block, R3):** the BOQ panel's figure is at the NET rate, and a BOQ with priced lines carrying no base rate says *cost not recorded on N lines* under its ref (`boq.lines_without_cost()`, so it imports `boq`) — words, never a zero cost; still no arithmetic across panels. ⚠ **8 October 2026 (the §0 forty-seventh block, CC-2 C6): the prohibition is LIFTED BY NAME for ONE panel** — the **Profit & Loss** (`_pnl_panel()`), which renders `pnl.project_pnl()` and computes nothing itself; every other panel stays under it word for word. It renders only for `project.pnl` (an `auth.PANEL_PERMISSIONS` entry) and travels with its own stylesheet, so for every other reader the page is **byte-for-byte as at `3a14375`** (`tests/test_pnl_access.py`). Imports `pnl.py`. §5 `/projects`. |
@@ -1415,7 +1416,13 @@ top-level collection (§1.3 of CLIENT_CHANGES.md) and its own module:
 ```
 receipt.py ──► ra.py         the bill, the revision chain, and the balance
                              arithmetic — received_against / outstanding_of /
-                             previous_balance / prev_balance_drift
+                             previous_balance / prev_balance_drift, and from
+                             26 Nov 2026 the BOQ running account —
+                             account_of / receipt_credit / RECEIPT_TYPES
+tilist.py  ──► ra, auth, chrome, dashboard, projectview   (26 Nov 2026)
+                             a READ module nothing imports; app.py calls
+                             tilist.register(app), which fills
+                             projectview.EXTRA_PANELS / dashboard.EXTRA_CARDS
 receipt.py ──► boq.py        BOQ_STYLES
 receipt.py ──► quotation.py  QUOTATION_STYLES + _inr — the form widgets, so the
                              receipt form IS the RA form
@@ -3785,6 +3792,31 @@ not until `tests/test_ra_print_immutability.py` was written; see §5's
 instead and what the loop over `boq["line_items"]` cost beyond the item number.
 
 ### Receipt  (money RECEIVED against an RA bill)
+
+> ⚠ **26 November 2026 (CLIENT_CHANGES.md §0 ninety-second block, prod
+> hotfix): a receipt is recorded against the BOQ — its whole revision chain —
+> and only OPTIONALLY tagged to one RA bill.** Property 2 below is superseded
+> for new receipts: `boq_id` IS the match key of the running account, and
+> `ra_id` is the optional tag ("" when untagged). New fields, all added to
+> every existing receipt by `tools/migrate_receipts_boq_account.py` (amounts
+> untouched, `type: "against_bills"`, deductions 0.0):
+>
+> ```python
+>  "type": "against_bills" | "advance" | "retention_release",
+>  "tds": 0.0, "retention_held": 0.0,
+>  "other_deduction": 0.0, "other_note": "",   # note required when other > 0
+> ```
+>
+> **The running account** is `ra.account_of(boq_id)`, all derived: **Billed**
+> = issued, not cancelled RA bills (grand total + a merged set's round-off)
+> plus not-cancelled `invoices` with a stored `boq_id` on the chain;
+> **Credited** = amount + TDS + retention held + other + A5 write-off, for
+> every receipt that is not a Retention release; **Outstanding** = Billed −
+> Credited, a negative figure named "Excess received" (`ra.balance_label()`);
+> **Retention receivable** = retention held − releases. An advance cannot be
+> tagged to a bill; a release carries no deductions. `ra.outstanding_of(bill)`
+> also takes a TAGGED receipt's deductions off, which is the old arithmetic on
+> every record without them. The statement of account is `/receipt/statement?boq=`.
 
 Written by `receipt.py`. **Its own collection**, keyed to the bill it pays —
 never a list on the RA bill and never a list on the BOQ (CLIENT_CHANGES.md
@@ -11140,6 +11172,22 @@ golden and no printed document moved.
 
 ### `/ra` — Running Account Bills · [ra.py](ra.py)
 
+> **26 November 2026, §0 ninety-second block — the carried balance is the BOQ
+> RUNNING ACCOUNT.** `build_bill()` snapshots `ra.snapshot_balance()` (the
+> chain's live outstanding, signed) into `prev_balance` and marks the bill
+> `balance_model: "boq_account"` + `prev_balance_as_of`. `/ra/print` prints,
+> for a MARKED bill only, below the grand total and outside the tax block
+> (`ra.account_memo_html()`): "Previous balance outstanding" or "Less: excess
+> received earlier", then "Net receivable" (and "Excess received, carried
+> forward" when the excess is larger than the bill); nil prints nothing. A
+> bill without the mark takes the old memo branch untouched, so every bill
+> issued before the block prints byte-identically (measured on live). Drift
+> is shown on a marked DRAFT only; `POST /ra/refresh-balance/<id>` (`ra.edit`,
+> draft only, edit-logged) re-takes it. RA Supply & Installation freezes the
+> set's balance on its SUPPLY leg (`raboth.py`) and the merged print shows it
+> once. `/ra/view` shows the bill's **Tax invoice** (own number → `/ra/print`,
+> merged → `/merged/print`) and a *Statement of account* button.
+
 | Route | View |
 |---|---|
 | `GET /ra/` | `list_ras` — RA register listing, grouped/sorted by BOQ |
@@ -11708,6 +11756,17 @@ paragraph is kept verbatim in `overclaims()`'s docstring.
   The OFF state is `tests/test_ra_both_oct28.py`.
 
 ### `/receipt` — Receipts · [receipt.py](receipt.py)
+
+> **26 November 2026, §0 ninety-second block.** `/receipt/new?boq=<id>`
+> records a payment on the BOQ's running account (type, optional RA tag, TDS,
+> retention held, other deduction + note); `?ra=<id>` prefills the tag. With
+> neither, a picker lists BOQ chains then bills. An overpayment saves and
+> warns ("Excess received … carried into the next RA bill"), never blocks.
+> `/receipt/statement?boq=<id>` (`receipt.view`): bills as debits, receipts as
+> credits with each deduction, running balance named (due / excess received
+> / settled), retention receivable, current position; without `?boq=` it is a
+> BOQ picker. Linked from the BOQ's *Raise* bar (Payments group), the
+> project page's Payments panel, `/ra/view` and the receipts register.
 
 #### The delete confirmation names the files it takes (23 September 2026)
 
@@ -13864,6 +13923,16 @@ Held by [tests/test_payroll.py](tests/test_payroll.py),
 ---
 
 ### `/projects` — Projects, the project page, and the Profit & Loss · [project.py](project.py) · [projectview.py](projectview.py) · [pnl.py](pnl.py) · **CC-2 C6**
+
+> **26 November 2026, §0 ninety-second block.** `projectview.EXTRA_PANELS`
+> is a list of `f(proj) -> str` spliced after the P&L panel with no
+> whitespace of its own; `tilist.py` adds **Payments: BOQ accounts**
+> (`receipt.view`: billed, credited, retention receivable, balance, Record
+> payment, Statement of account per chain) and **Tax invoices** (count and
+> total of issued, the list from every source, cancelled struck through;
+> rows gated `invoice.view` / `ra.view`). `dashboard.EXTRA_CARDS` is the same
+> hook on `/` (the Tax invoices card: this month's count and total, the five
+> most recent, behind `invoice.view`).
 
 *(This page had no §5 entry until 8 October 2026; its rules lived in §2, §3
 *Project*, §5 `/attendance` and §7 gap 24b, which still hold them.)*

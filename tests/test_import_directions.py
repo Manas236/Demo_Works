@@ -1140,6 +1140,25 @@ FORBIDDEN = [
                               "one that could start writing project trails")
       for mod in ("pnl", "purchase", "proforma", "workorder", "charge",
                   "project", "boq", "ra", "dashboard", "chrome")],
+    # ── tilist.py, every tax invoice in one list (26 Nov 2026, §0 92nd) ────
+    # A top-level READ module: only `app.py` imports it, and the project page
+    # and dashboard reach it through their EXTRA_PANELS / EXTRA_CARDS hooks.
+    *[(mod, "tilist", "any", "tilist.py is the read module nothing imports; "
+                             "a page reaches it only through its panel hook")
+      for mod in ("ra", "invoice", "merged_ra", "raboth", "receipt", "boq",
+                  "projectview", "project", "dashboard", "chrome", "auth",
+                  "pnl", "proforma")],
+    # …and it imports no document module that WRITES a tax invoice: it reads
+    # the three collections raw (`ra.py` only for its sentinel and the
+    # running account).
+    *[("tilist", mod, "any", "tilist.py reads STORE raw; it does not reach "
+                             "the modules that mint or change a tax invoice")
+      for mod in ("invoice", "merged_ra", "raboth", "proforma", "receipt")],
+    # ── The BOQ running account (26 Nov 2026, §0 92nd block) ───────────────
+    # The arithmetic is in ra.py; receipt.py imports ra.py, never the reverse,
+    # and ra.py reads STORE["invoices"] raw (it may not import invoice.py).
+    ("ra", "receipt", "any", "the running account reads receipts raw"),
+    ("boq", "receipt", "any", "the BOQ links to the receipt pages by url_for"),
 ]
 
 
