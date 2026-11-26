@@ -70,7 +70,9 @@ def test_every_source_appears_exactly_once(ti_world):
 
 def test_the_project_page_and_the_list_show_them(client, ti_world):
     html = client.get("/projects/view/p-ti").get_data(as_text=True)
-    assert "Tax invoices (3 issued" in html
+    assert "Tax invoices from every source (3 issued" in html
+    # Below the old invoice-only panel, outside the P&L panel's span.
+    assert html.index("<!-- Tax Invoices Panel -->") < html.index("Tax invoices from every source")
     assert "<s>SF/26-27/102</s>" in html                # struck through
     for ref in ("SF/26-27/101", "SF/MI/26-27/0001", "SF/26-27/200"):
         assert ref in html

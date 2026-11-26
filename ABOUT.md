@@ -13925,10 +13925,12 @@ Held by [tests/test_payroll.py](tests/test_payroll.py),
 ### `/projects` — Projects, the project page, and the Profit & Loss · [project.py](project.py) · [projectview.py](projectview.py) · [pnl.py](pnl.py) · **CC-2 C6**
 
 > **26 November 2026, §0 ninety-second block.** `projectview.EXTRA_PANELS`
-> is a list of `f(proj) -> str` spliced after the P&L panel with no
-> whitespace of its own; `tilist.py` adds **Payments: BOQ accounts**
+> is a list of `f(proj) -> str` spliced after the (invoice-only) Tax
+> Invoices panel with no whitespace of its own, never inside the P&L panel's
+> span; `tilist.py` adds **Payments: BOQ accounts**
 > (`receipt.view`: billed, credited, retention receivable, balance, Record
-> payment, Statement of account per chain) and **Tax invoices** (count and
+> payment, Statement of account per chain) and **Tax invoices from every
+> source** (count and
 > total of issued, the list from every source, cancelled struck through;
 > rows gated `invoice.view` / `ra.view`). `dashboard.EXTRA_CARDS` is the same
 > hook on `/` (the Tax invoices card: this month's count and total, the five

@@ -46,6 +46,7 @@ import auth
 import branding as B
 import pipeline as P
 import ra as RA
+from quotation import _inr as _qinr
 from store import STORE
 
 tilist_bp = Blueprint("tilist", __name__, url_prefix="/tax-invoices")
@@ -61,7 +62,9 @@ def _f(v) -> float:
 
 
 def _inr(v) -> str:
-    return f"&#8377;{_f(v):,.2f}"
+    """The app's own figure: Indian grouping (24,50,946.00), as every other
+    money screen prints it (`quotation._inr`)."""
+    return _qinr(_f(v))
 
 
 def _project_of_boq(boq_id: str) -> str:
@@ -220,7 +223,7 @@ def project_panel(proj: dict) -> str:
     <!-- Tax invoices panel (26 Nov 2026) -->
     <div class="panel">
       <div class="panel-head">
-        <h2>Tax invoices ({t["count"]} issued &middot; {_inr(t["grand_total"])})</h2>
+        <h2>Tax invoices from every source ({t["count"]} issued &middot; {_inr(t["grand_total"])})</h2>
         <a href="{url_for('tilist.list_all', project=proj.get('id'))}">All tax invoices</a>
       </div>{_table(rs)}
     </div>"""

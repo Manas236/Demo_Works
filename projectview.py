@@ -1202,7 +1202,9 @@ def _pnl_panel(proj) -> str:
 # Callables `f(proj) -> str`, appended at import by a module this one may not
 # import (`tilist.py`, the read module nothing imports). Each answers "" for a
 # reader it shows nothing to, and the join is spliced with no whitespace of its
-# own, so for that reader the page is byte-for-byte what it was.
+# own, so for that reader the page is byte-for-byte what it was. Spliced after
+# the Tax Invoices panel, never inside the P&L panel's span (which runs to the
+# BOQs panel marker, `tests/test_pnl.py`'s cut).
 EXTRA_PANELS = []
 
 
@@ -1801,7 +1803,7 @@ def view_project(id: str):
         <span class="pm-lbl">Notes</span>
         <span class="pm-val">{P.esc(proj.get('notes')) or '—'}</span>
       </div>
-    </div>{pnl_panel}{"".join(f(proj) for f in EXTRA_PANELS)}
+    </div>{pnl_panel}
 
     <!-- BOQs Panel -->
     <div class="panel">
@@ -1915,7 +1917,7 @@ def view_project(id: str):
           {ti_html}
         </tbody>
       </table>
-    </div>
+    </div>{"".join(f(proj) for f in EXTRA_PANELS)}
 
     <!-- Purchase Orders Panel -->
     <div class="panel">

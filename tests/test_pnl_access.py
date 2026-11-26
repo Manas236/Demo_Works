@@ -84,9 +84,9 @@ BEFORE = {
     #   MEASURED before these literals changed: with EXTRA_PANELS emptied, each
     #   of the three pages hashed to its old value exactly, and Purchase
     #   Manager (who holds none of those three permissions) never moved. Old:
-    #       operation-head ("54508dd6ff3714a7", 76523)  +2271
-    #       sales-manager  ("dec7a61b388ce6c7", 72862)  +1586
-    #       accountant     ("3ec8cfcea84c1333", 72941)  +2335
+    #       operation-head ("54508dd6ff3714a7", 76523)  +2180
+    #       sales-manager  ("dec7a61b388ce6c7", 72862)  +1520
+    #       accountant     ("3ec8cfcea84c1333", 72941)  +2244
     # ⚠ **RE-BASELINED 29 October 2026 — CLIENT_CHANGES.md §0's fifty-eighth
     #   block, item 3** (attach a loose document by hand). THIS ROW ONLY, out
     #   of all eight: Operation Head is the one role in `WITHOUT_PNL` that
@@ -164,9 +164,9 @@ BEFORE = {
     #       sales-manager    REGISTER ("08984bbd0406f98a", 45563)
     #       purchase-manager REGISTER ("83da2b727d30e013", 44493)
     #       accountant       REGISTER ("59e574c848893a81", 45371)
-    ("operation-head",   PROJECT_PAGE): ("3c9f6dab3c2d7000", 78794),
+    ("operation-head",   PROJECT_PAGE): ("e9ba6364a4e3a7ee", 78703),
     ("operation-head",   REGISTER):     ("67a7c541893469a3", 49298),
-    ("sales-manager",    PROJECT_PAGE): ("99f110f60d288d3d", 74448),
+    ("sales-manager",    PROJECT_PAGE): ("697e8eacd55fb38f", 74382),
     ("sales-manager",    REGISTER):     ("8df1db3b8bfb4385", 48655),
     ("purchase-manager", PROJECT_PAGE): ("d20c8996abc040bd", 71253),
     # ⚠ The four REGISTER rows carry the TABLE-FIT re-baseline of 30 October
@@ -185,7 +185,7 @@ BEFORE = {
     #   Measured before the literal changed: with the receipt rows suppressed
     #   the page hashed to the old value exactly — no P&L byte reached it.
     #   The value before: ("a2e883a8f8577cc8", 72670)
-    ("accountant",       PROJECT_PAGE): ("888f39701b9663c4", 75276),
+    ("accountant",       PROJECT_PAGE): ("5d8b154acce532a0", 75185),
     ("accountant",       REGISTER):     ("bdce6869dde6d41f", 48463),
 }
 
