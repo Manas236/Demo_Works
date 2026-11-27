@@ -3486,6 +3486,23 @@ Written by `ra.py`. Progressive claim against a specific BOQ revision, carrying 
   must not move an `RI` counter.
 - **Back-link:** `boq_id` (a **specific revision**), `boq_ref`, `boq_rev_no` — refs stored, not looked up
 - **Position in the run:** `ra_no` (int, sequence within project), `leg` ∈ `supply | installation`
+
+  ⚠ **27 November 2026 (CLIENT_CHANGES.md §0 ninety-third block): a typed
+  `ra_no` may sit in a GAP.** Valid when it is a positive integer no bill on
+  the chain carries, cancelled bills included (`docnum.validate_ra_no()` over
+  `ra.ra_nos_in_use()`), re-checked immediately before the write; the default
+  stays max+1, and every other series stays forward-only. A live bill can be
+  **renumbered** at `/ra/edit/<id>` (a draft on its full edit; a locked bill
+  on an RA-number-only form at the same route, under `ra.edit`); each change
+  appends to **`ra_no_history`** `[{old: "RA3", new: "RA2", by: <user id>,
+  at}]` (tinum kind `"ra"`), screen only, and no stored figure on any bill
+  moves. ⚠ **"Earlier" is a LOWER `ra_no`, never creation order**: `prev_qty`,
+  the prefill and the carried balance read `claimed_by_line(before_ra_no=)` /
+  `account_of(before_ra_no=)`; **the over-claim / above-BOQ check still sums
+  every other live bill** (the cap is cumulative). `ra.claimed_drift()` and
+  `prev_balance_drift()` draw the amber band on `/ra/view` when a bill's
+  stored figures no longer match the bills below it. Property 5 and rule 1
+  below describe the rule before this block.
 - **Copied from BOQ at issue:** `project_name`, `site_location`, `account_name`, `contact_person`, `to`, `bill_gstin`
 - **Content:** `claims` (each claim row snapshots `hsn_sac` and `gst_rate` from BOQ line)
 - **Money & Tax:** `claim_subtotal`, `deductions[]`, `deduction_total`, `net_payable`, `tax_type`, `cgst_rate`, `sgst_rate`, `igst_rate`, `cgst_amount`, `sgst_amount`, `igst_amount`, `tax_amount`, `tax_slabs[]` (the rate-wise breakdown — see §5), `rounding_off` (computed delta), `grand_total` (frozen at save)

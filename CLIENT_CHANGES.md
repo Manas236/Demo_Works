@@ -8148,6 +8148,78 @@ one automatic.
 >
 > **The gate is not lifted and this is not a precedent.**
 
+> ### ⚠ AUTHORISATION — 27 November 2026, prod change — RA NUMBERS INTO A GAP, RENUMBERING, AND "EARLIER" MEANS A LOWER RA NUMBER
+>
+> **A new block, not an amendment.** The **ninety-third** occasion, built in
+> the prod repo on `samruddhi-prod`, on top of `4726609`, committed locally
+> and **not pushed**.
+>
+> **The case.** SF/BOQ/26-27/0003 carries RA1, RA3 and RA4 (all supply, all
+> issued) and no RA2. The client must raise RA2, or renumber a bill to RA2.
+> The create form refused: *"RA number RA2 is not available, the highest
+> already used on this schedule is RA4."*
+>
+> **Fix 1, gap numbers on create.** A typed RA number is valid when it is a
+> positive integer no bill on the chain carries, cancelled bills included
+> (`docnum.validate_ra_no()`, `ra.ra_nos_in_use()`). A duplicate is refused:
+> *"RA&lt;n&gt; already exists on this schedule. Pick a number that is not used
+> yet."* The check is run again immediately before the write. The default is
+> still max+1. **Every other numbered series keeps the forward-only rule.**
+>
+> **Fix 1b, renumbering.** `/ra/edit/<id>` on any live bill: a draft's full
+> edit carries the number; a bill whose claim is locked (issued, or a later
+> bill exists) gets an RA-number-only form at the same route. Same rule, same
+> message, under `ra.edit`. Each change appends `{old, new, by, at}` to
+> `ra_no_history` (tinum's kind `"ra"`, the 17 Nov TI-number pattern), shown
+> on `/ra/view`, never printed. A cancelled bill stays locked. **No stored
+> figure on any bill is rewritten.**
+>
+> **Fix 2, "earlier" is a lower RA number.** A new bill's `prev_qty`, its form
+> prefill, its carried running-account balance and `/ra/refresh-balance` all
+> read the bills numbered BELOW it (`claimed_by_line(before_ra_no=)`,
+> `account_of(before_ra_no=)`). With the default number every other bill is
+> lower, so nothing changes for an ordinary bill. **The above-BOQ excess
+> check still sums every other live bill**, the cap being cumulative; its
+> message now says "already claimed on the other RA bills on this schedule".
+> `/ra/view` shows the amber band, with both figures, when a bill's stored
+> "already claimed" (`ra.claimed_drift()`) or carried balance no longer
+> matches the lower-numbered bills; the document is not restated. The
+> register and the payment picker read in RA-number order.
+>
+> **Fix 3, copy.** The cap box heading is "Billing above BOQ quantity is
+> allowed", and its body states the hard limits as the code applies them
+> (the dispatched quantity of ticked challans; the approved measured quantity
+> once a sheet exists). A save bounced only for the missing reason is an
+> amber instruction that scrolls to and focuses the reason box.
+>
+> **No route, permission or role added. No Phase 3 item's state changed.**
+>
+> **Judgement calls, declared:**
+> 1. **A deleted draft's number may be used again.** The rule is "not carried
+>    by a bill on this schedule"; only a draft can be deleted, so the number
+>    never went out. The ledger still records the highest ever used.
+> 2. **The ninety-second block's call 5 is narrowed, not reversed.** An issued
+>    running-account bill drifts only when the set of RA bills numbered below
+>    it differs from the set its snapshot carried. Money arriving or corrected
+>    later still drifts nothing.
+> 3. **In the lower-number account**, an untagged receipt and a BOQ tax
+>    invoice carry no RA number and stay in; a receipt tagged to a bill
+>    numbered at or above the bill is left out.
+> 4. **A draft's full edit re-takes `prev_qty` from the bills below its NEW
+>    number**; a draft's claim rows are rebuilt on every save. The
+>    number-only form touches nothing but the number and its history.
+> 5. **Renumbering on edit follows `ra.edit`**, not `docnum.override`. Create
+>    still asks `docnum.override` (implied by `ra.create`), as before.
+> 6. **A receipt's stored `ra_no` back-reference is not rewritten** by a
+>    renumber; it is a historical copy and the bill is matched by `ra_id`.
+> 7. **Unchanged, and noted:** a gap bill is mid-chain from birth, so its
+>    claim cannot be edited and it cannot be deleted (latest-only). It can be
+>    renumbered, issued or cancelled. The BOQ page's raise-bar advice
+>    (`boq.py`) still says "capped at the BOQ quantity"; it is not the cap
+>    box and was left. The two-leg route keeps the automatic number.
+>
+> **The gate is not lifted and this is not a precedent.**
+
 The queue lives in [STATE.md](STATE.md). This file feeds it; it is not it.
 
 Phase 3 scope lives in [CLIENT_CHANGES-2.md](CLIENT_CHANGES-2.md). This file is
