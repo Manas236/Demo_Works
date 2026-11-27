@@ -67,6 +67,13 @@ KINDS = {
            "noun": "challan number", "field": DOC_FIELD,
            "history": NUMBER_HISTORY_KEY, "title": "Challan number changes",
            "blank": "type the number you want."},
+    # 27 Nov 2026, §0 ninety-third block: the RA NUMBER's change history
+    # (RA3 -> RA2). Only `record_change()` and `history_html()` are used for
+    # it; the number's own rule is `docnum.validate_ra_no()`, so `validate()`
+    # and `holder_of()` are never called with this kind and it names no source.
+    "ra": {"sources": (), "noun": "RA number", "field": "ra_no_typed",
+           "history": "ra_no_history", "title": "RA number changes",
+           "blank": "type the number you want."},
 }
 
 

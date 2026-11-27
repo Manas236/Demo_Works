@@ -658,9 +658,20 @@ def _merge_is_live(m: dict) -> bool:
     return str(m.get("status") or "").strip().lower() != "cancelled"
 
 
-def claimed_by_line(boq_id: str, exclude_ra_id: str = None) -> dict:
+def claimed_by_line(boq_id: str, exclude_ra_id: str = None,
+                    before_ra_no: int = None) -> dict:
     """
     {(line_id, leg): qty} summed over every RA bill in the revision chain.
+
+    ⚠ **`before_ra_no` (27 Nov 2026, §0 ninety-third block) is the "EARLIER"
+    reading, and only that.** Given, only bills with a LOWER `ra_no` are
+    summed (and the merged-record safety walk below is skipped, its rows
+    carry no number). That is what a bill's "already claimed on earlier RA
+    bills" means once an RA number can be typed into a gap: RA2 raised after
+    RA4 has RA1 before it, not RA3 and RA4. The over-claim GUARD never passes
+    it: the BOQ cap is cumulative, so `overclaims()` still sums every other
+    live bill whatever its number. Omitted, this function is exactly what it
+    was.
 
     **This is the single place anything asks how much has been claimed**, and it
     is derived rather than stored on purpose. A maintained counter has to be
@@ -738,6 +749,8 @@ def claimed_by_line(boq_id: str, exclude_ra_id: str = None) -> dict:
             continue
         if is_cancelled(bill):
             continue                  # withdrawn — its quantity is released
+        if before_ra_no is not None and int(bill.get("ra_no") or 0) >= int(before_ra_no or 0):
+            continue                  # not EARLIER than the bill asking
         leg = bill.get("leg")
         for c in bill.get("claims") or []:
             lid = BQ._line_id(c.get("line_id"))
@@ -745,6 +758,9 @@ def claimed_by_line(boq_id: str, exclude_ra_id: str = None) -> dict:
                 continue
             key = (lid, leg)
             out[key] = out.get(key, 0.0) + float(c.get("qty") or 0.0)
+
+    if before_ra_no is not None:
+        return out
 
     # CC-2's double-count warning, enforced rather than assumed. See above.
     for doc in (STORE.get("merged_ras") or {}).values():
@@ -810,6 +826,18 @@ def bills_of(boq_id: str) -> list:
             if str(b.get("boq_id") or "") in ids]
     rows.sort(key=lambda kv: int(kv[1].get("ra_no") or 0))
     return rows
+
+
+def ra_nos_in_use(boq_id: str, exclude_ra_id: str = None) -> set:
+    """
+    Every RA number a bill on this chain carries, CANCELLED bills included
+    (27 Nov 2026, §0 ninety-third block). The set a typed RA number must stay
+    out of: `docnum.validate_ra_no()` reads it on create and on edit, and the
+    create route reads it again immediately before the write. `exclude_ra_id`
+    leaves the bill being renumbered out, so it never collides with itself.
+    """
+    return {int(b.get("ra_no") or 0) for rid, b in bills_of(boq_id)
+            if not (exclude_ra_id and rid == exclude_ra_id)}
 
 
 # =============================================================================
@@ -1030,15 +1058,37 @@ def billed_docs(boq_id: str, exclude_ra_id: str = None) -> list:
     return out
 
 
-def account_of(boq_id: str, exclude_ra_id: str = None) -> dict:
+def account_of(boq_id: str, exclude_ra_id: str = None,
+               before_ra_no: int = None, as_of: str = None) -> dict:
     """
     The live running account of one BOQ chain. Every figure is DERIVED here,
     never stored; the one place a figure is frozen is the RA bill's own
     `prev_balance`, at create. `exclude_ra_id` leaves one bill out of Billed
     (the bill being snapshotted, which is a draft and not billed anyway).
+
+    ⚠ **`before_ra_no` (27 Nov 2026, §0 ninety-third block) is the account a
+    bill numbered RA`n` CARRIES IN**: RA bills with a LOWER number only, and
+    no receipt tagged to a bill numbered `n` or above. An untagged receipt
+    and a BOQ tax invoice carry no RA number and stay in. With the default
+    max+1 number every other bill is lower, so the figure is exactly the old
+    one; it differs only for a number typed into a gap. `as_of`, when given,
+    also leaves out receipts and tax invoices dated after it, so an issued
+    bill's own snapshot date can be compared like for like. Both omitted,
+    this function is exactly what it was.
     """
     docs = billed_docs(boq_id, exclude_ra_id=exclude_ra_id)
     rows = chain_receipts(boq_id)
+    if before_ra_no is not None or as_of:
+        nos = {rid: int(b.get("ra_no") or 0) for rid, b in bills_of(boq_id)}
+        cut = int(before_ra_no or 0)
+        if before_ra_no is not None:
+            docs = [d for d in docs if d["kind"] != "ra" or nos.get(d["id"], 0) < cut]
+            rows = [(i, r) for i, r in rows
+                    if not (str(r.get("ra_id") or "") in nos
+                            and nos[str(r.get("ra_id"))] >= cut)]
+        if as_of:
+            docs = [d for d in docs if d["kind"] == "ra" or d["date"] <= str(as_of)]
+            rows = [(i, r) for i, r in rows if str(r.get("date") or "") <= str(as_of)]
     billed = round(sum(d["amount"] for d in docs), 2)
     received = round(sum(_money(r.get("amount")) for _i, r in rows
                          if receipt_type_of(r) != RETENTION_RELEASE), 2)
@@ -1059,14 +1109,18 @@ def account_of(boq_id: str, exclude_ra_id: str = None) -> dict:
             "docs": docs, "receipts": rows}
 
 
-def snapshot_balance(boq_id: str, exclude_ra_id: str = None) -> tuple:
+def snapshot_balance(boq_id: str, exclude_ra_id: str = None,
+                     before_ra_no: int = None, as_of: str = None) -> tuple:
     """
     `(balance, refs)` — the figure `build_bill()` freezes onto a new bill and
     `/ra/refresh-balance` re-freezes onto a draft: the chain's live
     outstanding, signed (negative = excess received), and the documents it
     came from (every billed document on the chain, for the screen).
+    `before_ra_no` / `as_of` as `account_of()` (27 Nov 2026): every caller
+    passes the bill's own number, so the carry-in is the LOWER-numbered bills.
     """
-    acct = account_of(boq_id, exclude_ra_id=exclude_ra_id)
+    acct = account_of(boq_id, exclude_ra_id=exclude_ra_id,
+                      before_ra_no=before_ra_no, as_of=as_of)
     refs = [d["ref"] for d in acct["docs"] if d["ref"]]
     bal = acct["outstanding"]
     if abs(bal) < 0.005:
@@ -1322,19 +1376,65 @@ def prev_balance_drift(bill: dict) -> tuple:
     stored = float(bill.get("prev_balance") or 0.0)
     if is_account_model(bill):
         # ⚠ 26 Nov 2026: a running-account snapshot is re-taken on a DRAFT
-        #   (`/ra/refresh-balance`), so only a draft is compared with the live
-        #   account. An issued bill said what it said, and the account has
-        #   since moved on BY DESIGN (it now includes this bill and later
-        #   ones); the statement of account is where the live position is.
-        if not is_draft(bill):
+        #   (`/ra/refresh-balance`), so a draft is compared with the live
+        #   account of the bills numbered BELOW it.
+        # ⚠ 27 Nov 2026 (§0 ninety-third block): an ISSUED bill drifts in
+        #   ONE case only: the set of RA bills numbered BELOW it is no longer
+        #   the set its snapshot carried (a gap number raised below it, or a
+        #   bill renumbered across it). Money arriving or corrected later is
+        #   still the account moving on by design (26 Nov) and drifts nothing.
+        #   The live figure is then the lower-number account as on the
+        #   bill's own snapshot date. A cancelled bill reports nothing.
+        if is_cancelled(bill):
             return stored, stored, False
-        live, _refs = snapshot_balance(str(bill.get("boq_id") or ""),
-                                       str(bill.get("id") or ""))
+        boq_id, rid = str(bill.get("boq_id") or ""), str(bill.get("id") or "")
+        n = int(bill.get("ra_no") or 0)
+        if is_draft(bill):
+            live, _refs = snapshot_balance(boq_id, rid, before_ra_no=n)
+            return stored, live, abs(stored - live) >= 0.005
+        as_of = str(bill.get("prev_balance_as_of") or bill.get("date") or "") or None
+        acct = account_of(boq_id, exclude_ra_id=rid, before_ra_no=n, as_of=as_of)
+        chain_refs = {str(b.get("ref") or "") for _i, b in bills_of(boq_id)}
+        live_set = {d["ref"] for d in acct["docs"] if d["kind"] == "ra"}
+        was_set = {str(r) for r in (bill.get("prev_balance_refs") or [])
+                   if str(r) in chain_refs}
+        if live_set == was_set:
+            return stored, stored, False
+        live = 0.0 if abs(acct["outstanding"]) < 0.005 else acct["outstanding"]
         return stored, live, abs(stored - live) >= 0.005
     live, _refs = previous_balance(str(bill.get("boq_id") or ""),
                                    int(bill.get("ra_no") or 0),
                                    exclude_ra_id=str(bill.get("id") or ""))
     return stored, live, abs(stored - live) >= 0.005
+
+
+def claimed_drift(bill: dict) -> list:
+    """
+    `[(item_no, stored, live)]` — the claim rows whose frozen "already
+    claimed" (`prev_qty`) no longer equals what the bills numbered BELOW this
+    one claim now (27 Nov 2026, §0 ninety-third block).
+
+    The stored figure is never rewritten; this exists so the difference is
+    SEEN, the way `prev_balance_drift()` and `party_drift()` make theirs seen.
+    It appears when a number is raised into a gap below this bill or a bill
+    is renumbered across it. A cancelled bill is withdrawn and reports none.
+    """
+    if not bill or is_cancelled(bill):
+        return []
+    live = claimed_by_line(str(bill.get("boq_id") or ""),
+                           exclude_ra_id=str(bill.get("id") or ""),
+                           before_ra_no=int(bill.get("ra_no") or 0))
+    leg = bill.get("leg")
+    out = []
+    for c in bill.get("claims") or []:
+        lid = BQ._line_id(c.get("line_id"))
+        if not lid:
+            continue
+        stored = float(c.get("prev_qty") or 0.0)
+        now = float(live.get((lid, leg), 0.0))
+        if abs(round(stored - now, 6)) > _QTY_EPSILON:
+            out.append((BQ._item_no(c.get("item_no")), stored, now))
+    return out
 
 
 def bills_snapshotting_after(boq_id: str, ra_no: int) -> list:
@@ -1643,15 +1743,19 @@ def overclaim_message(v: dict) -> str:
         # Worded by measurement.py, which knows whether anybody can approve a
         # sheet today (12 September 2026). The reason and the guard are unchanged.
         return MS.not_measured_message(v["item_no"])
+    # ⚠ 27 Nov 2026, §0 ninety-third block: "on the other RA bills", not
+    #   "earlier": this is the CUMULATIVE check, which counts every other
+    #   live bill on the schedule whatever its number. Reworded without the
+    #   em dash.
     if v["reason"] == "overmeasured":
         return (f"Item {v['item_no']} (installation): {q(v['approved'])} "
                 f"measured and approved, {q(v['previously'])} already claimed "
-                f"on earlier RA bills, {q(v['this'])} claimed here — that is "
-                f"{q(v['cumulative'])} in total, {q(v['over'])} over the "
-                f"measurement.")
+                f"on the other RA bills on this schedule, {q(v['this'])} claimed "
+                f"here, so {q(v['cumulative'])} in total, {q(v['over'])} over "
+                f"the measurement.")
     return (f"Item {v['item_no']} ({v['leg']}): {q(v['approved'])} approved, "
-            f"{q(v['previously'])} already claimed on earlier RA bills, "
-            f"{q(v['this'])} claimed here — that is {q(v['cumulative'])} in "
+            f"{q(v['previously'])} already claimed on the other RA bills on this "
+            f"schedule, {q(v['this'])} claimed here, so {q(v['cumulative'])} in "
             f"total, {q(v['over'])} over.")
 
 
@@ -2319,8 +2423,25 @@ def c1_prerequisite_on() -> bool:
 
 # The BOQ-quantity cap is a WARNING since 17 Nov 2026 (§0 81st block,
 # boqexcess.py): a claim above it is saved with one reason for the bill.
-_ABOVE_BOQ_HINT = (" Billing above the BOQ quantity is allowed: the form asks "
-                   "for one reason and the bill is marked on screen.")
+
+
+class ReasonNeeded(str):
+    """
+    A save bounced ONLY because the above-BOQ reason is blank (27 Nov 2026,
+    §0 ninety-third block). It is still the error string `_validate()` has
+    always returned, so every caller that formats or joins it gets plain
+    text (and plain red) back; `_entry_form()` alone recognises the type and
+    draws it as an amber instruction that scrolls to and focuses the box.
+    """
+
+
+def _also(error, more: str):
+    """Add a second refusal to the first. Two refusals are a plain error."""
+    if not more:
+        return error
+    if not error:
+        return more
+    return f"{error} {more}"
 
 
 def cap_note_html(boq_id: str, leg: str) -> str:
@@ -2341,27 +2462,32 @@ def cap_note_html(boq_id: str, leg: str) -> str:
     this line and the guard cannot say different things. Nothing here is a
     second rule, and nothing reads this function back.
     """
+    # ⚠ 27 Nov 2026, §0 ninety-third block: the heading said "capped at the
+    #   BOQ quantity" while the body said billing above it is allowed. The
+    #   heading is now what the guard does, and each body describes the caps
+    #   that are still HARD, read off `overclaims()`, `dc_overclaims()` and
+    #   `boqexcess.py` (no em dash in this text).
     chain = set(revision_chain(boq_id))
+    head = ('<div class="form-hint" style="margin:.6rem 0;">'
+            '&#9432;&nbsp;<b>Billing above BOQ quantity is allowed.</b> '
+            'When the total claimed on this line across every bill on this '
+            'schedule would pass its BOQ quantity, the form asks for one '
+            'reason for the bill, and the bill cannot be saved without it. ')
     if leg == "installation":
         measured = MS.approved_qty_by_line(boq_id, chain=chain) or {}
         if measured:
-            return ('<div class="form-hint" style="margin:.6rem 0;">'
-                    '&#9432;&nbsp;<b>This claim is capped at the MEASURED '
-                    'quantity.</b> An approved measurement sheet exists on '
-                    'this schedule, so the approved measurement is the source '
-                    'of installation quantity (CC-2 C2) &mdash; a line the '
-                    'sheet did not measure cannot be claimed at all.</div>')
-        return ('<div class="form-hint" style="margin:.6rem 0;">'
-                '&#9432;&nbsp;<b>This claim is capped at the BOQ quantity.</b> '
-                'No approved measurement sheet exists on this schedule yet. '
-                'Raise one and the cap becomes the measured quantity instead, '
-                'for every line.' + _ABOVE_BOQ_HINT + '</div>')
-    return ('<div class="form-hint" style="margin:.6rem 0;">'
-            '&#9432;&nbsp;<b>This claim is capped at the BOQ quantity</b>, '
-            'cumulatively across every bill on this schedule. Delivery '
-            'challans do not cap a supply claim &mdash; if you raise the bill '
-            'from ticked challans, their dispatched quantity caps it as '
-            'well.' + _ABOVE_BOQ_HINT + '</div>')
+            return (head + 'An approved measurement sheet exists on this '
+                    'schedule, so the <b>approved measured quantity is a hard '
+                    'limit</b> on each line: a claim above it is refused, and a '
+                    'line the sheet did not measure cannot be claimed at all.'
+                    '</div>')
+        return (head + 'No approved measurement sheet exists on this schedule '
+                'yet, so nothing else limits this claim. Once one is approved, '
+                'the measured quantity becomes a hard limit for every line.'
+                '</div>')
+    return (head + 'A manual supply bill is not limited by delivery challans. '
+            'A bill raised from ticked challans cannot claim more than those '
+            'challans dispatched on any line: that limit is a hard one.</div>')
 
 
 def _c1_refusal(boq_id: str, leg: str):
@@ -3862,6 +3988,77 @@ def _ra_auth():
     return auth
 
 
+def _ra_may_renumber() -> bool:
+    """
+    May this user change an EXISTING bill's RA number? (27 Nov 2026, §0
+    ninety-third block.) The same permission as editing the bill, `ra.edit`,
+    which is the permission `/ra/edit/<id>` is gated by.
+    """
+    import auth
+    return auth.has_perm("ra.edit")
+
+
+def _apply_renumber(bill: dict, old: int, new: int) -> None:
+    """
+    Move a bill to RA`new` and append `{old, new, by, at}` to its
+    `ra_no_history` (tinum's kind "ra", the 17 Nov 2026 tax invoice number
+    pattern). ⚠ **The number and the history ONLY.** No claim row, no
+    `prev_qty`, no `prev_balance`, no total on this or any other bill is
+    touched: those are snapshots, and `claimed_drift()` / `prev_balance_drift()`
+    are how a difference the new order creates is shown instead.
+    """
+    bill["ra_no"] = int(new)
+    DN.note_ra_no(_chain_key(str(bill.get("boq_id") or "")), new)
+    TN.record_change(bill, f"RA{int(old)}", f"RA{int(new)}",
+                     str((_ra_auth().current_user() or {}).get("id") or ""),
+                     kind="ra")
+
+
+def _renumber_form(bill: dict, locked_why: str):
+    """
+    `/ra/edit/<id>` for a live bill whose CLAIM is locked (issued, or a later
+    bill exists, or the approval gate refuses it): the RA number alone.
+    """
+    rid = str(bill.get("id") or "")
+    boq_id = str(bill.get("boq_id") or "")
+    own = int(bill.get("ra_no") or 0)
+    error, typed = "", ""
+    if request.method == "POST":
+        typed = request.form.get("ra_no_typed") or ""
+        new, error = DN.validate_ra_no(ra_nos_in_use(boq_id, exclude_ra_id=rid),
+                                       typed, own, _ra_may_renumber())
+        if not error and DN.ra_no_taken(ra_nos_in_use(boq_id, exclude_ra_id=rid), new):
+            error = DN.RA_NO_TAKEN.format(n=new)
+        if not error:
+            if new == own:
+                return redirect(url_for("ra.view_ra", id=rid, type="success",
+                                        msg=f"RA{own}: number unchanged."))
+            _apply_renumber(bill, own, new)
+            return redirect(url_for("ra.view_ra", id=rid, type="success",
+                                    msg=f"RA{own} is now RA{new}. Its figures are unchanged."))
+    return _shell(f"RA{own} number", f"""
+  <div class="page-top">
+    <h1>RA{own} <span>&middot; RA number</span></h1>
+    <a href="{url_for('ra.view_ra', id=rid)}" class="btn btn-ghost">&#8592; Back</a>
+  </div>
+  {_alert(error)}
+  <div class="frozen-note"><span>&#128274;</span><span>{_esc(locked_why)}</span></div>
+  {DN.NUMBER_STYLES}
+  <form method="POST" action="{url_for('ra.edit_ra', id=rid)}">
+    <div class="form-section">
+      <div class="form-group" style="max-width:16rem;margin:.6rem 0;">
+        <label for="ra_no_typed">RA No.</label>
+        {DN.ra_no_field(own, may_override=_ra_may_renumber(), typed=typed)}
+      </div>
+      <p style="font-size:.8rem;color:var(--muted);margin:.4rem 0 0;">
+        Only the number changes. The claim, the figures and the previous
+        balance this bill was saved with stay exactly as they are, on this
+        bill and on every other. The change is recorded on the bill.</p>
+    </div>
+    <button type="submit" class="btn">Save RA number</button>
+  </form>""")
+
+
 def _in_live_merge(bill) -> bool:
     """
     Is this bill a leg of a LIVE merged RA? (17 Nov 2026, §0 seventy-ninth
@@ -3997,12 +4194,23 @@ def _entry_form(boq: dict, leg: str, prev: dict, entered: dict, error: str,
     back = f'<a href="{back_url}" class="btn btn-ghost">&#8592; Back</a>'
     if top_html:
         back = f'<div style="display:flex;gap:.7rem;">{top_html}\n    {back}</div>'
+    top_msg = _alert(error)
+    if isinstance(error, ReasonNeeded):
+        # 27 Nov 2026: bounced only for the missing reason. An instruction in
+        # the amber `.form-hint` furniture, then the reason box is scrolled to
+        # and focused. Doubled braces: f-string territory (CLAUDE.md).
+        top_msg = (f'<div class="form-hint ra-reason-needed" role="status">'
+                   f'<span class="fh-icon">&#9888;</span><span>{_esc(error)}</span></div>'
+                   f'<script>document.addEventListener("DOMContentLoaded", function () {{'
+                   f' var box = document.getElementById({P.json_for_script(BX.REASON_FIELD)});'
+                   f' if (!box) {{ return; }}'
+                   f' box.scrollIntoView({{block: "center"}}); box.focus(); }});</script>')
     return _shell(heading, f"""
   <div class="page-top">
     <h1>{heading}</h1>
     {back}
   </div>
-  {_alert(error)}{cap_html}
+  {top_msg}{cap_html}
   {frozen_note}
   {_boq_facts(boq, leg, ra_no)}
   {_dup_band(boq)}{source_html}
@@ -4169,7 +4377,10 @@ def build_bill(rid: str, boq: dict, leg: str, claims: list, date_val: str,
     #   reach the next bill. The bill is marked `balance_model: "boq_account"`
     #   below, and that mark is what prints the new memo. `previous_balance()`
     #   is kept: it is the reading of every bill created before the block.
-    prev_balance, prev_balance_refs = snapshot_balance(boq_id, rid)
+    # ⚠ 27 Nov 2026 (§0 ninety-third block): the bills numbered BELOW this
+    #   one, so a gap number carries in only what came before it.
+    prev_balance, prev_balance_refs = snapshot_balance(boq_id, rid,
+                                                       before_ra_no=this_ra_no)
 
     # THE STATUTORY SERIAL, minted here and nowhere else.
     #
@@ -4328,10 +4539,17 @@ def _validate(raw: str, boq: dict, leg: str, prev: dict,
             msg += f" ({len(breaches) - 4} more not shown.)"
         return [], raw_lines, msg
     if soft and not str(excess_reason or "").strip():
-        msg = " ".join(overclaim_message(v) for v in soft[:4])
-        if len(soft) > 4:
-            msg += f" ({len(soft) - 4} more not shown.)"
-        return [], raw_lines, BX.refusal(soft) + " " + msg
+        # 27 Nov 2026: new wording (no em dash), and marked `ReasonNeeded`
+        # so the form says it in amber as the next step, not as a red error.
+        n = len(soft)
+        msg = (f"One step left: {n} line{'' if n == 1 else 's'} would be billed "
+               f"above the BOQ quantity. That is allowed. Type the reason in the "
+               f"amber box \u201cReason for billing above BOQ\u201d below and save "
+               f"again. ")
+        msg += " ".join(overclaim_message(v) for v in soft[:4])
+        if n > 4:
+            msg += f" ({n - 4} more not shown.)"
+        return [], raw_lines, ReasonNeeded(msg)
 
     return claims, raw_lines, ""
 
@@ -4622,7 +4840,8 @@ def refresh_balance(id: str):
                                     "An issued bill keeps the balance it went out with."))
     was = float(bill.get("prev_balance") or 0.0)
     was_model = is_account_model(bill)
-    bal, refs = snapshot_balance(str(bill.get("boq_id") or ""), id)
+    bal, refs = snapshot_balance(str(bill.get("boq_id") or ""), id,
+                                 before_ra_no=int(bill.get("ra_no") or 0))
     today = _date.today().isoformat()
     bill["prev_balance"], bill["prev_balance_refs"] = bal, refs
     bill[BALANCE_MODEL_KEY] = BALANCE_MODEL
@@ -5017,6 +5236,17 @@ def create_ra(imported: dict = None):
         notes_val = (request.form.get("notes") or "").strip()
         excess_reason = BX.read_reason(request.form)
         excess = []
+        # The RA number FIRST (27 Nov 2026, §0 ninety-third block): any
+        # positive number no bill on this schedule carries, cancelled bills
+        # included. It is read before the claim because "already claimed on
+        # earlier RA bills" means the bills numbered BELOW this one, so the
+        # snapshot depends on it. The over-claim guard inside `_validate()`
+        # still sums every other live bill, whatever its number.
+        typed_ra_no, ra_no_err = DN.validate_ra_no(
+            ra_nos_in_use(boq_id), request.form.get("ra_no_typed"),
+            next_ra_no(boq_id), _ra_may_set_number())
+        if not ra_no_err:
+            prev = claimed_by_line(boq_id, before_ra_no=typed_ra_no)
         claims, raw_lines, error = _validate(
             request.form.get("ra_json", ""), boq, leg, prev, dc_caps=dc_caps,
             excess_reason=excess_reason, excess_out=excess)
@@ -5030,15 +5260,10 @@ def create_ra(imported: dict = None):
         # shown and nothing is saved.
         if FD.is_resume(request.form):
             error = "__resume__"
-        # The RA number, typed forward only (31 Oct 2026, §0 sixty-fourth
-        # block, Part 3) — checked in the SAVE path, never on a GET.
-        typed_ra_no = next_ra_no(boq_id)
-        if not error:
-            typed_ra_no, ra_no_err = DN.validate_ra_no(
-                _chain_key(boq_id), next_ra_no(boq_id) - 1,
-                request.form.get("ra_no_typed"), next_ra_no(boq_id),
-                _ra_may_set_number())
-            error = error or ra_no_err
+        # The RA number's refusal (read above) — checked in the SAVE path,
+        # never on a GET. A refusal on the claim is reported first, as before.
+        error = _also(error, ra_no_err) if isinstance(error, ReasonNeeded) \
+            else (error or ra_no_err)
 
         # The tax invoice number as Tally gave it (17 Nov 2026, §0 seventy-
         # ninth block): any non-blank value, not forward-only; blank mints the
@@ -5046,7 +5271,8 @@ def create_ra(imported: dict = None):
         tax_invoice_ref, ti_err = TN.validate(
             request.form.get(TN.FIELD), coll="ra_bills", required=False,
             may=_ra_auth().may_type_ti_number())
-        error = error or ti_err
+        error = _also(error, ti_err) if isinstance(error, ReasonNeeded) \
+            else (error or ti_err)
         def_po_ref, def_po_date = previous_bill_po_defaults(boq_id)
         po_ref = (request.form.get("po_ref") if request.form.get("po_ref") is not None else def_po_ref).strip()
         po_date = (request.form.get("po_date") if request.form.get("po_date") is not None else def_po_date).strip()
@@ -5055,6 +5281,12 @@ def create_ra(imported: dict = None):
         sgst_rate = float(BQ._num(request.form.get("sgst_rate"), 9.0))
         igst_rate = float(BQ._num(request.form.get("igst_rate"), 18.0))
 
+        # The uniqueness check AGAIN, immediately before the write: a second
+        # request that took the same number since the check above is refused
+        # with the same words (27 Nov 2026). One worker, one thread, so this
+        # read and the write below cannot interleave with another request.
+        if not error and DN.ra_no_taken(ra_nos_in_use(boq_id), typed_ra_no):
+            error = DN.RA_NO_TAKEN.format(n=typed_ra_no)
         if not error:
             rid = new_id()
             # ⚠ The record is built by `build_bill()` — the ONE place an RA
@@ -5266,17 +5498,25 @@ def edit_ra(id: str):
         return redirect(url_for("ra.create_ra",
                                 msg="That RA bill no longer exists.", type="error"))
 
-    allowed, why = can_edit(bill)
-    if not allowed:
-        return redirect(url_for("ra.view_ra", id=id, msg=why, type="error"))
+    # A CANCELLED bill is locked outright, its number included.
+    if is_cancelled(bill):
+        return redirect(url_for("ra.view_ra", id=id, msg=cancelled_reason(bill),
+                                type="error"))
 
+    allowed, why = can_edit(bill)
     # B7 (ours — see approval.can_modify). LAYERED ON TOP of can_edit(), not
     # replacing it: can_edit() refuses an issued or mid-chain bill, this refuses
     # an approved or part-approved one, and a bill has to pass both. The two ask
     # different questions and neither answer implies the other.
-    may, why_not = approval.can_modify("ra", bill)
-    if not may:
-        return redirect(url_for("ra.view_ra", id=id, msg=why_not, type="error"))
+    may, why_not = approval.can_modify("ra", bill) if allowed else (True, "")
+    if not allowed or not may:
+        # A CLAIM posted at a locked bill is refused exactly as it always was.
+        if request.method == "POST" and "ra_json" in request.form:
+            return redirect(url_for("ra.view_ra", id=id, msg=why or why_not,
+                                    type="error"))
+        # 27 Nov 2026, §0 ninety-third block: the claim is locked, but the RA
+        # NUMBER of any live bill may still be corrected. Only the number.
+        return _renumber_form(bill, why or why_not)
 
     boq_id = str(bill.get("boq_id") or "")
     boq = STORE["boqs"].get(boq_id)
@@ -5286,9 +5526,12 @@ def edit_ra(id: str):
                                 type="error"))
 
     leg = bill.get("leg", "supply")
-    # This bill's own figures are excluded, so the cumulative shown is "what
-    # everyone else has claimed" and editing it does not block against itself.
-    prev = claimed_by_line(boq_id, exclude_ra_id=id)
+    # This bill's own figures are excluded, and (27 Nov 2026) only bills
+    # numbered BELOW it are summed: that is what "claimed to date" before this
+    # bill means once a number can sit in a gap. The guard in `_validate()`
+    # still sums every other live bill.
+    own_ra = int(bill.get("ra_no") or 0)
+    prev = claimed_by_line(boq_id, exclude_ra_id=id, before_ra_no=own_ra)
 
     # 4 Oct 2026, ruling A — a draft raised FROM challans keeps its cap when it
     # is edited, or creating it and then editing it would walk round the cap.
@@ -5325,20 +5568,22 @@ def edit_ra(id: str):
         date_val = (request.form.get("date") or date_val).strip()
         notes_val = (request.form.get("notes") or "").strip()
         excess_reason = BX.read_reason(request.form)
+        # The RA number on EDIT (27 Nov 2026, §0 ninety-third block): its own
+        # always passes; any other positive number no other bill on this
+        # schedule carries (cancelled included) is accepted, under the edit
+        # permission itself. Read first: the claim's "earlier" set follows it.
+        new_ra, ra_err = DN.validate_ra_no(
+            ra_nos_in_use(boq_id, exclude_ra_id=id),
+            request.form.get("ra_no_typed"), own_ra, _ra_may_renumber())
+        if not ra_err:
+            prev = claimed_by_line(boq_id, exclude_ra_id=id, before_ra_no=new_ra)
         claims, raw_lines, error = _validate(
             request.form.get("ra_json", ""), boq, leg, prev, exclude_ra_id=id,
             dc_caps=dc_caps, excess_reason=excess_reason, excess_out=excess)
         entered = _posted(raw_lines)
-
-        # The RA number on EDIT, forward only (2 Nov 2026, Part 4): its own
-        # always passes; a higher one must beat the highest this chain has
-        # ever used (the bills and the ledger). The draft is the latest bill.
-        own_ra = int(bill.get("ra_no") or 0)
-        new_ra = own_ra
-        if not error:
-            new_ra, error = DN.validate_ra_no(
-                _chain_key(boq_id), next_ra_no(boq_id) - 1,
-                request.form.get("ra_no_typed"), own_ra, _ra_may_set_number())
+        if ra_err:
+            new_ra, error = own_ra, _also(error, ra_err) if isinstance(
+                error, ReasonNeeded) else (error or ra_err)
         # The Tally number (17 Nov 2026): read only when the form drew the box.
         ti_was = str(bill.get("tax_invoice_ref") or "")
         ti_now = ti_was
@@ -5350,10 +5595,7 @@ def edit_ra(id: str):
 
         if not error:
             if new_ra != own_ra:
-                bill["ra_no"] = new_ra
-                DN.note_ra_no(_chain_key(boq_id), new_ra)
-                DN.record_override(bill, f"RA{own_ra}", f"RA{new_ra}",
-                                   str((_ra_auth().current_user() or {}).get("id") or ""))
+                _apply_renumber(bill, own_ra, new_ra)
             tax_invoice_ref = ti_now
             TN.record_change(bill, ti_was, ti_now,
                              str((_ra_auth().current_user() or {}).get("id") or ""))
@@ -5412,7 +5654,7 @@ def edit_ra(id: str):
         DN.NUMBER_STYLES
         + '<div class="form-group" style="max-width:16rem;margin:.6rem 0;">'
         '<label for="ra_no_typed">RA No.</label>'
-        + DN.ra_no_field(int(bill.get("ra_no") or 0), may_override=_ra_may_set_number(),
+        + DN.ra_no_field(int(bill.get("ra_no") or 0), may_override=_ra_may_renumber(),
                          typed=(request.form.get("ra_no_typed") or "")
                          if request.method == "POST" else "")
         + "</div>"
@@ -5512,6 +5754,12 @@ def view_ra(id: str):
 
     del_btn = _gated("Delete", "ra.delete_ra", del_allowed, del_why)
     edit_btn = _gated("Edit claim", "ra.edit_ra", can_ed, edit_why)
+    # 27 Nov 2026, §0 ninety-third block: a live bill whose claim is locked
+    # can still have its RA NUMBER corrected, at the same route. Drawn only
+    # when the claim edit is shut, so a draft's page is as it was.
+    if not can_ed and not is_cancelled(bill) and _ra_auth().can_reach("ra.edit_ra"):
+        edit_btn += (f'<a class="btn btn-ghost" href="{url_for("ra.edit_ra", id=id)}">'
+                     f'&#9998; RA number</a>')
     # 31 Oct 2026, §0 sixty-fourth block, Part 2 — the issued bill's tax
     # invoice text. Drawn ONLY on an issued, live bill (so a draft's page and
     # a cancelled one's are byte-for-byte as they were), and only for a
@@ -5595,14 +5843,26 @@ def view_ra(id: str):
     # figures disagree in silence. DOMAIN.md §6: surface it, never correct it.
     stored_pb, live_pb, pb_drifted = prev_balance_drift(bill)
     drift_note = ""
-    if pb_drifted and is_account_model(bill):
+    if pb_drifted and is_account_model(bill) and is_draft(bill):
         drift_note = (
             f'<div class="form-hint"><span class="fh-icon">&#9888;</span>'
             f'<span><b>The BOQ running account has moved since this draft took '
             f'its balance:</b> it carries {_esc(_inr(stored_pb))}, the account '
             f'now stands at {_esc(_inr(live_pb))}. Use <b>Refresh balance</b> '
             f'before issuing it.</span></div>')
-    elif pb_drifted:
+    elif pb_drifted and is_account_model(bill):
+        # 27 Nov 2026, §0 ninety-third block: an ISSUED running-account bill
+        # whose earlier bills changed (a gap number raised below it, or a bill
+        # renumbered across it). The receipts band's shape and stance.
+        drift_note = (
+            f'<div class="form-hint"><span class="fh-icon">&#9888;</span>'
+            f'<span><b>This bill was issued carrying a balance of '
+            f'{_esc(_inr(stored_pb))}; the bills numbered below RA'
+            f'{_esc(bill.get("ra_no"))} now give {_esc(_inr(live_pb))}.</b> '
+            f'The figure on the issued document is deliberately <b>not</b> '
+            f'restated: a document already sent says what it said. Correct '
+            f'the position on the next bill.</span></div>')
+    elif pb_drifted and not is_account_model(bill):
         drift_note = (
             f'<div class="form-hint"><span class="fh-icon">&#9888;</span>'
             f'<span><b>This bill was issued stating a previous balance of '
@@ -5617,6 +5877,25 @@ def view_ra(id: str):
     # is the surface that stops the correction being silent. Deliberately the
     # receipts band's shape and wording rather than a second design: an
     # operator who has met one has met both.
+    # 27 Nov 2026, §0 ninety-third block: the SAME band for the frozen
+    # "already claimed" (Previous) column. "Earlier" is the bills numbered
+    # below this one; when that set has changed since the bill was saved,
+    # both figures are named and the stored one is left standing.
+    cl_rows = claimed_drift(bill)
+    if cl_rows:
+        pairs = "; ".join(
+            f'item {_esc(item) or "(no number)"}: on this bill '
+            f'<b>{_esc(_qty(was))}</b>, on the bills below RA'
+            f'{_esc(bill.get("ra_no"))} now <b>{_esc(_qty(now))}</b>'
+            for item, was, now in cl_rows)
+        drift_note += (
+            f'<div class="form-hint ra-claimed-drift"><span class="fh-icon">&#9888;</span>'
+            f'<span><b>The quantity already claimed before this bill has changed '
+            f'since it was saved.</b> {pairs}. The bill carries its own figures, '
+            f'frozen at save, and the issued document is deliberately <b>not</b> '
+            f'restated. The cumulative BOQ check still counts every bill on this '
+            f'schedule.</span></div>')
+
     party_rows = party_drift(bill)
     if party_rows:
         pairs = "; ".join(
@@ -5666,7 +5945,7 @@ def view_ra(id: str):
     </div>
   </div>
   {_flash()}
-  {HF.NOTE_CSS if hsn_note else ""}{hsn_note}{_ra_editlog().band(bill, "tax invoice")}{TN.history_html(bill)}{BX.band_html(bill)}
+  {HF.NOTE_CSS if hsn_note else ""}{hsn_note}{_ra_editlog().band(bill, "tax invoice")}{TN.history_html(bill)}{TN.history_html(bill, kind="ra")}{BX.band_html(bill)}
   {cancelled_html}
   {lock_html}
   {rate_note}

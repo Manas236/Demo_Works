@@ -236,7 +236,7 @@ def test_a_claim_on_the_predecessor_counts_against_the_successors_guard(client, 
         "ra_json": json.dumps({"lines": [
             {"line_id": lid, "qty": "1", "rate": "100"}]})})
     assert over.status_code == 200
-    assert "already claimed on earlier RA bills" in over.get_data(as_text=True)
+    assert "already claimed on the other RA bills on this schedule" in over.get_data(as_text=True)
 
 
 def test_without_the_link_the_guard_would_have_passed_it(client, clean):

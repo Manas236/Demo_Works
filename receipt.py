@@ -853,8 +853,13 @@ def _picker_page() -> str:
         f'<td class="cl-amt">{_inr(b.get("grand_total") or 0.0)}</td>'
         f'<td class="cl-amt">{_inr(RA.outstanding_of(b))}</td>'
         f'<td>{_pick(rid, b)}</td></tr>'
+        # 27 Nov 2026, §0 ninety-third block: by BOQ, then RA NUMBER, not by
+        # our reference. A number typed into a gap (RA2 after RA4) carries a
+        # later reference than RA4 and must still read as RA2.
         for rid, b in sorted((STORE.get("ra_bills") or {}).items(),
-                             key=lambda kv: str(kv[1].get("ref") or "")))
+                             key=lambda kv: (str(kv[1].get("boq_ref") or ""),
+                                             int(kv[1].get("ra_no") or 0),
+                                             str(kv[1].get("ref") or ""))))
     empty = '<tr><td colspan="6">No RA bills yet.</td></tr>'
     return _shell("Record a payment", f"""
   <div class="page-top">

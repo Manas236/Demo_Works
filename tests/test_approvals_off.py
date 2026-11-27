@@ -375,7 +375,12 @@ def test_edit_and_delete_follow_the_documents_own_rules(client, cast):
     assert approval.can_modify("ra", issued, cast["sales"])[0] is True
     assert ra.can_edit(issued)[0] is False, "3A.06: an issued bill is not editable"
     assert ra.can_edit(draft)[0] is True
+    # 27 Nov 2026 (§0 93rd block): the GET is the RA-number-only form; the
+    # CLAIM post is what is refused, and by the document's own rule.
     r = client.get("/ra/edit/off-issued", follow_redirects=False)
+    assert r.status_code == 200 and 'name="ra_json"' not in r.get_data(as_text=True)
+    r = client.post("/ra/edit/off-issued", data={"ra_json": '{"lines": []}'},
+                    follow_redirects=False)
     assert r.status_code in (302, 303) and "approved" not in _where(r).lower()
 
 
@@ -581,7 +586,7 @@ def test_c1_is_satisfied_by_a_saved_sheet_and_still_refuses_with_none(client, se
     r = client.get(f"/ra/create?boq={seeded}&leg=installation")
     assert r.status_code == 200, "the prerequisite is off; the form must open"
     html = r.get_data(as_text=True)
-    assert "capped at the BOQ quantity" in html
+    assert "Billing above BOQ quantity is allowed" in html
     assert "No approved measurement sheet exists on this schedule yet" in html
 
     li = next(x for x in priced(seeded) if x["total_qty"] >= 4)
@@ -590,7 +595,7 @@ def test_c1_is_satisfied_by_a_saved_sheet_and_still_refuses_with_none(client, se
     assert r.status_code == 200 and "ra_json" in r.get_data(as_text=True)
     # …and with the ladder OFF a merely SAVED sheet counts, so the ceiling has
     # moved to the measured quantity and the form says THAT instead.
-    assert "capped at the MEASURED quantity" in r.get_data(as_text=True)
+    assert "approved measured quantity is a hard limit" in r.get_data(as_text=True)
 
 
 def test_the_boq_page_offers_the_installation_claim_on_a_saved_sheet(client, seeded):
@@ -619,12 +624,12 @@ def test_the_boq_page_offers_the_installation_claim_on_a_saved_sheet(client, see
     html = client.get(f"/boq/view/{seeded}").get_data(as_text=True)
     assert "leg=installation" in html, "every RA chip is a live link now"
     form = client.get(f"/ra/create?boq={seeded}&leg=installation").get_data(as_text=True)
-    assert "capped at the BOQ quantity" in form, "no sheet yet"
+    assert "No approved measurement sheet exists on this schedule yet" in form, "no sheet yet"
 
     li = next(x for x in priced(seeded) if x["total_qty"] >= 4)
     raise_sheet(client, seeded, [(li["line_id"], 2)])
     form = client.get(f"/ra/create?boq={seeded}&leg=installation").get_data(as_text=True)
-    assert "capped at the MEASURED quantity" in form, (
+    assert "approved measured quantity is a hard limit" in form, (
         "with the ladder off a SAVED sheet counts and the ceiling moves")
 
 

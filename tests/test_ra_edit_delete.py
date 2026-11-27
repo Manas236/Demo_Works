@@ -162,8 +162,9 @@ def test_editing_the_latest_bill_of_a_chain_of_three(client, seeded):
 
     assert client.get(f"/ra/edit/{third}").status_code == 200, \
         "the latest bill of a chain of three could not be edited"
-    assert client.get(f"/ra/edit/{first}").status_code == 302
-    assert client.get(f"/ra/edit/{second}").status_code == 302
+    for locked in (first, second):  # 27 Nov 2026 (§0 93rd block): a locked bill's /ra/edit is the RA-number-only form, no claim grid
+        assert 'name="ra_json"' not in client.get(f"/ra/edit/{locked}").get_data(as_text=True)
+        assert client.post(f"/ra/edit/{locked}", data={"ra_json": "{}"}).status_code == 302
 
     assert client.post(f"/ra/edit/{third}", data={
         "date": "2026-08-09", "notes": "",
@@ -287,7 +288,7 @@ def test_the_refusal_reaches_the_operator_and_not_just_the_function(client, seed
     first = _raise(client, seeded, lines[0], 1)
     _raise(client, seeded, lines[1], 1)
 
-    r = client.get(f"/ra/edit/{first}")
+    r = client.post(f"/ra/edit/{first}", data={"ra_json": "{}"})  # 27 Nov 2026 (§0 93rd block): a locked bill's /ra/edit is the RA-number-only form, no claim grid
     assert r.status_code == 302
     location = r.headers["Location"].replace("+", " ").replace("%20", " ")
     assert "cumulative" in location or "Cancel" in location, \
@@ -324,4 +325,4 @@ def test_the_latest_bill_only_restriction_is_deliberate_and_still_real(
 
     assert ra.claim_is_frozen(STORE["ra_bills"][first]) is True, \
         "a cancelled later bill stopped freezing the earlier draft"
-    assert client.get(f"/ra/edit/{first}").status_code == 302
+    assert client.post(f"/ra/edit/{first}", data={"ra_json": "{}"}).status_code == 302

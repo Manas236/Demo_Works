@@ -302,7 +302,7 @@ def test_a_greyed_chip_is_not_the_gate(client, sched):
     assert auth.ROUTE_PERMISSIONS.get("ra.create_ra") == "ra.create"
     r = client.get(f"/ra/create?boq={sched}&leg=supply", follow_redirects=False)
     assert r.status_code == 200, "the prerequisite is off; the form opens"
-    assert "capped at the BOQ quantity" in r.get_data(as_text=True)
+    assert "Billing above BOQ quantity is allowed" in r.get_data(as_text=True)
 
 
 # ═══ 3. PROFORMA AND TAX INVOICE ON THE BOQ ═════════════════════════════════

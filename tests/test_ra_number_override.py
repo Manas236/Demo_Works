@@ -2,10 +2,12 @@
 The RA number typed by hand, forward only PER BOQ — CLIENT_CHANGES.md §0
 sixty-fourth block, Part 3 (31 Oct 2026).
 
-Proved: a typed RA number above the chain's highest is accepted; at or below
-it is refused naming the highest; afterwards the automatic series carries on
-above it, so RA numbers stay UNIQUE and INCREASING per BOQ; a deleted bill's
-number stays spent; and the over-claim guard is unaffected.
+Proved: a typed RA number above the chain's highest is accepted and the
+automatic series carries on above it; since 27 Nov 2026 (§0 ninety-third
+block) a number BELOW the highest is accepted too when no bill carries it,
+and a number a bill already carries is refused; RA numbers stay UNIQUE per
+BOQ; and the over-claim guard is unaffected. `tests/test_ra_gap_number.py`
+holds the gap rule in full.
 """
 
 import json
@@ -55,21 +57,26 @@ def test_forward_is_accepted_and_the_series_carries_on_above_it(client, sched):
     assert len(set(_nos())) == len(_nos())
 
 
-def test_at_or_below_the_highest_is_refused_and_names_it(client, sched):
+def test_a_used_number_is_refused_and_a_gap_below_the_highest_is_not(client, sched):
     _raise(client, sched, ra_no_typed="4")
-    for typed in ("4", "2"):
-        r = _raise(client, sched, ra_no_typed=typed)
-        assert r.status_code == 200
-        assert "the highest already used on this schedule is RA4" in r.get_data(as_text=True)
+    r = _raise(client, sched, ra_no_typed="4")
+    assert r.status_code == 200
+    assert "RA4 already exists on this schedule. Pick a number that is not used yet." \
+        in r.get_data(as_text=True)
     assert _nos() == [4]
+    assert _raise(client, sched, ra_no_typed="2").status_code == 302
+    assert _nos() == [2, 4]
 
 
-def test_a_deleted_bills_number_stays_spent(client, sched):
+def test_a_deleted_drafts_number_may_be_used_again(client, sched):
+    """27 Nov 2026: only a DRAFT can be deleted, so its number never went
+    out; the rule is "not carried by a bill on this schedule". The ledger
+    still records the highest ever used, for information."""
     _raise(client, sched, ra_no_typed="7")
     rid = next(iter(STORE["ra_bills"]))
     STORE["ra_bills"].pop(rid)
-    r = _raise(client, sched, ra_no_typed="7")
-    assert r.status_code == 200 and "RA7" in r.get_data(as_text=True)
+    assert _raise(client, sched, ra_no_typed="7").status_code == 302
+    assert _nos() == [7]
     assert DN.ra_no_highest(RA._chain_key(sched), 0) == 7
 
 

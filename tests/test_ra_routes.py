@@ -300,7 +300,7 @@ def test_the_block_is_cumulative_across_bills_not_per_bill(client, seeded):
         "date": "2026-08-06",
         "ra_json": payload([(li["line_id"], 1, li["supply_rate"])])
     }).get_data(as_text=True)
-    assert "already claimed on earlier RA bills" in h
+    assert "already claimed on the other RA bills on this schedule" in h
 
 
 def test_the_two_legs_do_not_block_each_other(client, seeded):
@@ -420,7 +420,10 @@ def test_a_bill_with_a_later_bill_after_it_cannot_have_its_claim_edited(client, 
     assert ra.claim_is_frozen(STORE["ra_bills"][first]) is True
 
     r = client.get(f"/ra/edit/{first}")
-    assert r.status_code == 302                    # bounced to the view
+    assert r.status_code == 200                    # the RA-number-only form
+    assert 'name="ra_json"' not in r.get_data(as_text=True)
+    r = client.post(f"/ra/edit/{first}", data={"ra_json": "{}"})
+    assert r.status_code == 302                    # a claim is bounced to the view
     assert "/ra/view/" in r.headers["Location"]
 
     before = STORE["ra_bills"][first]["claims"][0]["qty"]
@@ -483,7 +486,8 @@ def test_issuing_a_bill_shuts_the_claim_and_the_delete(client, seeded):
     assert ra.can_delete(bill)[0] is False
 
     # And the routes refuse, not just the predicates.
-    assert client.get(f"/ra/edit/{rid}").status_code == 302
+    assert client.post(f"/ra/edit/{rid}", data={"ra_json": "{}"}).status_code == 302
+    assert 'name="ra_json"' not in client.get(f"/ra/edit/{rid}").get_data(as_text=True)  # 27 Nov 2026 (§0 93rd block): a locked bill's /ra/edit is the RA-number-only form, no claim grid
     client.post(f"/ra/delete/{rid}")
     assert rid in STORE["ra_bills"]
 

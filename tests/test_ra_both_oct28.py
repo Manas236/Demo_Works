@@ -399,7 +399,7 @@ def test_a_claim_opens_with_no_challan_and_no_sheet(client, sched, leg):
 
 def test_the_form_says_which_cap_applies(client, sched):
     html = client.get(f"/ra/create?boq={sched}&leg=installation").get_data(as_text=True)
-    assert "capped at the BOQ quantity" in html
+    assert "Billing above BOQ quantity is allowed" in html
     assert "No approved measurement sheet exists on this schedule yet" in html
 
 
@@ -421,7 +421,7 @@ def test_THE_MEASUREMENT_CAP_STILL_BINDS(client, sched):
 
     # The form says the cap moved…
     html = client.get(f"/ra/create?boq={sched}&leg=installation").get_data(as_text=True)
-    assert "capped at the MEASURED quantity" in html
+    assert "approved measured quantity is a hard limit" in html
 
     # …and the guard enforces it: measured + 1 is refused, though it is well
     # under the BOQ quantity.

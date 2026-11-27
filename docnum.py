@@ -427,46 +427,81 @@ def validate(kind: str, fy: str, typed, default_n: int,
     return entered, ""
 
 
-# ── the RA number, per BOQ chain (31 Oct 2026, §0 sixty-fourth block, Part 3)
+# ── the RA number, per BOQ chain (31 Oct 2026, §0 sixty-fourth block, Part 3;
+#    GAP NUMBERS ALLOWED 27 Nov 2026, §0 ninety-third block)
 #
 # `ra_no` is that job's own RA sequence (RA1, RA2, …), scoped to the BOQ's
-# REVISION CHAIN (`ra.next_ra_no()`), never to a year. A typed RA number is
-# accepted only when strictly above the highest the chain has EVER used — the
-# bills that still exist (cancelled ones included; `ra.py` passes that figure
-# in, this leaf may not import it) and the ledger, filed under the chain's root
-# id so a deleted bill's number stays spent. The automatic minter is max+1 over
-# the chain, so after RA10 is typed the next automatic bill is RA11: unique and
-# increasing either way. The over-claim guard does not read `ra_no` at all —
-# `claimed_by_line()` sums every bill in the chain — so nothing a typed number
-# does can move it.
+# REVISION CHAIN (`ra.next_ra_no()`), never to a year.
+#
+# ⚠ **27 Nov 2026: the forward-only rule is GONE for the RA number, and for
+#   the RA number only.** A typed RA number is accepted when it is a positive
+#   integer that no bill on the chain carries — cancelled bills included,
+#   because a cancelled RA3 is still RA3 on somebody's ledger. So a missing
+#   RA2 can be raised after RA4, or an existing bill renumbered into the gap.
+#   `ra.py` passes the set of numbers in use (this leaf may not import it).
+#   A deleted bill is not in the set: only a DRAFT can be deleted, so its
+#   number never went out. The ledger (`note_ra_no()`) is still raised on
+#   every save and is no longer consulted here. Every OTHER series in this
+#   module keeps `validate()`'s forward-only rule, unchanged.
+#
+# The automatic default stays max+1 over the chain. The over-claim guard does
+# not read `ra_no` at all (`claimed_by_line()` sums every bill in the chain),
+# so nothing a typed number does can move it.
+
+RA_NO_TAKEN = ("RA{n} already exists on this schedule. "
+               "Pick a number that is not used yet.")
+
 
 def ra_no_highest(chain_key: str, existing_max: int) -> int:
-    """The highest RA number this chain has ever used."""
+    """The highest RA number this chain has ever used (ledger included).
+    Informational since 27 Nov 2026: `validate_ra_no()` no longer reads it."""
     ledger = int(highwater().get(RA_NO, {}).get(str(chain_key or ""), 0) or 0)
     return max(int(existing_max or 0), ledger)
 
 
-def validate_ra_no(chain_key: str, existing_max: int, typed, default_n: int,
-                   may_override: bool) -> tuple:
-    """`(ra_no, error)` — `validate()`'s four checks, in the chain's scope."""
+def validate_ra_no(used, typed, default_n: int, may_override: bool,
+                   own: int = 0) -> tuple:
+    """
+    `(ra_no, error)` for a typed RA number.
+
+    `used` is every RA number on the chain (cancelled bills included). `own`
+    is the number the bill being edited carries now (0 on create); it never
+    collides with itself.
+
+      1. blank, or the prefilled default: accepted, without the permission;
+      2. not a positive integer: refused by shape;
+      3. changed, without `may_override`: refused;
+      4. already carried by another bill on the chain: refused with
+         `RA_NO_TAKEN`. Any other positive number is accepted, below the
+         highest included.
+    """
     text = str(typed if typed is not None else "").strip()
     default_n = int(default_n or 0)
     if not text:
         return default_n, ""
-    if not text.isdigit():
-        return default_n, "RA number: digits only — type the number and nothing else."
+    if not text.isdigit() or int(text) <= 0:
+        return default_n, ("RA number: a whole number above 0, digits only, "
+                           "and nothing else.")
     entered = int(text)
     if entered == default_n:
         return entered, ""
     if not may_override:
         return default_n, (f"RA number: you do not have permission to set a document "
                            f"number by hand, so it stays at RA{default_n}.")
-    highest = ra_no_highest(chain_key, existing_max)
-    if entered <= highest:
-        return entered, (f"RA number RA{entered} is not available — the highest already "
-                         f"used on this schedule is RA{highest}. A number only ever goes "
-                         f"forward, so type {highest + 1} or more.")
+    if ra_no_taken(used, entered, own):
+        return entered, RA_NO_TAKEN.format(n=entered)
     return entered, ""
+
+
+def ra_no_taken(used, n: int, own: int = 0) -> bool:
+    """Is RA`n` carried by a bill on the chain other than the one numbered `own`?"""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return False
+    if own and n == int(own):
+        return False
+    return n in {int(x) for x in (used or ())}
 
 
 def note_ra_no(chain_key: str, n) -> None:
@@ -492,7 +527,8 @@ def ra_no_field(default_n: int, *, may_override: bool, typed: str = "",
     """The RA number box — `RA` as text, the number typeable when permitted."""
     value = str(typed or "").strip() or str(int(default_n or 0))
     ro = "" if may_override else " readonly"
-    hint = ("Only forward: above the highest RA number this schedule has used."
+    hint = ("Any whole number not already used by a bill on this schedule, "
+            "cancelled bills included."
             if may_override else
             "Set automatically. Changing it needs the "
             "&ldquo;set a document number by hand&rdquo; permission.")
