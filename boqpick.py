@@ -76,6 +76,7 @@ builder, that file goes red and names the block.
 import json
 
 import boq as BQ
+import itemfind as IF  # the matcher the line FILTER uses — the leaf (1 Dec 2026)
 import pipeline as P
 import dcqty as DQ   # the challan's two quantity columns — the leaf (17 Nov 2026)
 
@@ -461,6 +462,9 @@ function setFamily(h, open) {
   var chev = el('chev_' + h);
   if (chev) chev.textContent = open ? '▾' : '▸';
   var kids = FAMILIES[h] || [];
+  /* While the filter is on, it decides what shows; the fold state is kept
+     and comes back when the filter is cleared. */
+  if (PK_ON) return;
   for (var i = 0; i < kids.length; i++) {
     var row = el('row_' + kids[i]);
     if (row) row.style.display = open ? '' : 'none';
@@ -478,7 +482,9 @@ function collapseAll() { setAllFamilies(false); }
 /* ── The ticks ───────────────────────────────────────────────────────────
    Select-all and clear-all act on EVERY line, folded or not, for the same
    reason folding does not change the payload: what the operator can see must
-   not decide what they ordered. */
+   not decide what they ordered. ⚠ The one exception is the FILTER (1 Dec
+   2026): while it is on, they act on the lines it shows, because "type pipe,
+   tick all" is the whole point of it. A filtered-out line keeps its tick. */
 function tick(lid) {
   var row = el('row_' + lid), c = el('c_' + lid);
   if (row && c) row.className = row.className.replace(/ pk-off/g, '')
@@ -487,6 +493,7 @@ function tick(lid) {
 }
 function setAll(on) {
   for (var i = 0; i < LINE_IDS.length; i++) {
+    if (PK_ON && !pkShown(LINE_IDS[i])) continue;
     var c = el('c_' + LINE_IDS[i]);
     if (c) { c.checked = on; tick(LINE_IDS[i]); }
   }
@@ -503,6 +510,79 @@ function count() {
   el('pk-count').textContent = n + (n === 1 ? ' line' : ' lines');
   var warn = el('pk-none');
   if (warn) warn.style.display = n ? 'none' : '';
+  var shown = el('pk-shown');
+  if (shown) {
+    if (PK_ON) {
+      var rows = pkRows(), v = 0;
+      for (var k = 0; k < rows.length; k++) { if (rows[k].pass) v++; }
+      shown.textContent = 'Showing ' + v + ' of ' + rows.length + ' lines, '
+                        + n + ' ticked in total';
+    } else { shown.textContent = ''; }
+  }
+}
+
+/* ── The filter (1 Dec 2026, CLIENT_CHANGES.md §0 ninety-fourth block) ──
+   Same matching as every item dropdown (itemfind.py: every word must match,
+   one letter matches a word's START). It HIDES rows and nothing else: a
+   hidden line keeps its tick and its boxes, and saveJSON() below reads
+   values, never visibility — so what posts does not depend on the filter.
+   A child line is found by its own text AND its specification's, so
+   "pipe 150" finds a "150 mm dia" row under an MS pipe clause. */
+var PK_ON = false, PK_ROWS = null;
+function pkRows() {
+  if (PK_ROWS) return PK_ROWS;
+  var parent = {};
+  for (var h in FAMILIES) {
+    if (!Object.prototype.hasOwnProperty.call(FAMILIES, h)) continue;
+    for (var j = 0; j < FAMILIES[h].length; j++) parent[FAMILIES[h][j]] = h;
+  }
+  PK_ROWS = [];
+  for (var i = 0; i < LINE_IDS.length; i++) {
+    var lid = LINE_IDS[i], row = el('row_' + lid);
+    if (!row) continue;
+    var no = row.querySelector('.pk-no'), d = row.querySelector('.pk-clamp');
+    var t = (no ? no.textContent : '') + ' ' + (d ? (d.getAttribute('title') || d.textContent) : '');
+    var hd = parent[lid] ? el('head_' + parent[lid]) : null;
+    var hdesc = hd ? hd.querySelector('.pk-hdesc') : null;
+    if (hdesc) t += ' ' + (hdesc.getAttribute('title') || hdesc.textContent);
+    PK_ROWS.push({lid: lid, el: row, parent: parent[lid] || null,
+                  hay: window.itemFind ? itemFind.norm(t) : t.toLowerCase(), pass: true});
+  }
+  return PK_ROWS;
+}
+function pkShown(lid) {
+  var row = el('row_' + lid);
+  return !!(row && row.style.display !== 'none');
+}
+function pkFilter() {
+  var box = el('pk-find');
+  if (!box || !window.itemFind) return;
+  var rows = pkRows(), got = itemFind.filterRows(rows, box.value);
+  PK_ON = got.active;
+  var sec = box.closest('.form-section');
+  var heads = sec ? sec.querySelectorAll('tr.pk-head') : [];
+  var live = {}, i;
+  for (i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (PK_ON) {
+      r.el.style.display = r.pass ? '' : 'none';
+      if (r.pass && r.parent) live[r.parent] = 1;
+    } else {
+      r.el.style.display = (r.parent && !isFamilyOpen(r.parent)) ? 'none' : '';
+    }
+  }
+  for (i = 0; i < heads.length; i++) {
+    var hid = heads[i].id ? heads[i].id.replace(/^head_/, '') : '';
+    heads[i].style.display = (!PK_ON || (hid && live[hid])) ? '' : 'none';
+  }
+  count();
+}
+function pkClear() {
+  var box = el('pk-find');
+  if (!box) return;
+  box.value = '';
+  pkFilter();
+  box.focus();
 }
 
 /* Only ticked lines are posted. The server refuses an empty selection rather
@@ -603,6 +683,14 @@ def grid_html(boq: dict, *, title: str, intro_html: str, qty_label: str,
           <span class="spacer"></span>
           <span><span class="pk-count" id="pk-count">0 lines</span> selected</span>
         </div>
+        <div class="pk-find">
+          <input type="text" id="pk-find" autocomplete="off" oninput="pkFilter()"
+                 onkeydown="if (event.key === 'Enter') event.preventDefault();"
+                 placeholder="Filter lines, e.g. pipe 50" aria-label="Filter the lines"/>
+          <button type="button" class="pk-find-x" onclick="pkClear()"
+                  title="Clear the filter" aria-label="Clear the filter">&#215;</button>
+          <span class="pk-shown" id="pk-shown"></span>
+        </div>
         <div class="pk-wrap">
           <table class="pk-table">
             <thead><tr>
@@ -628,7 +716,7 @@ def grid_html(boq: dict, *, title: str, intro_html: str, qty_label: str,
         var FAMILIES = {BQ._json_for_script(families(boq))};
       </script>
       {js(payload_id, doc_word, with_pcs, with_rate, with_make, with_image,
-          two_qty)}"""
+          two_qty)}{IF.assets()}"""
 
 
 # =============================================================================
