@@ -129,6 +129,7 @@ import boqpick as BP
 import buypick as BYP
 import roundoff as RO   # the one rupee round-off rule, HALF UP (31 Oct 2026)
 import formdraft as FD  # an unsaved form survives Back — Resume / Discard (31 Oct 2026)
+import itemfind as IF  # type-to-search on the item dropdowns — the leaf (1 Dec 2026)
 
 # The shared A4 document toolkit — the sheet, not the sales chain. The sheet
 # itself is now `docsheet.py`, which the tax invoice renders through as well:
@@ -2758,16 +2759,15 @@ def create_purchase(imported: dict = None):
                 f'{"" if offers else " hidden"}>{"".join(opts)}</select>')
 
     def _pick_cell(sel: str = "", posted_img=None) -> str:
-        # The search box has no `name`, so it is never posted. Styled on the
+        # Type-to-search (1 Dec 2026, §0 ninety-fourth block): the select is
+        # enhanced IN THE BROWSER by `itemfind.py` — it stays here, named and
+        # posted, and the box the script draws has no `name`. Styled on the
         # element: PURCHASE_STYLES is also the printed order's stylesheet and
         # a rule added there would move the pinned PO print golden.
         opts = (_product_options(sel, spec=spec_entries, boq=boq_entries)
                 if sel else placeholder_only)
         return (f'<div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;">'
-                f'<input type="search" class="pick-find" oninput="findItem(this)" '
-                f'placeholder="{BYP.FIND_PLACEHOLDER}" aria-label="Search items" '
-                f'autocomplete="off" style="font-size:.8rem;padding:.3rem .5rem;"/>'
-                f'<select name="line_product_id" onchange="fillRate(this)">'
+                f'<select name="line_product_id" onchange="fillRate(this)"{IF.ATTR}>'
                 f'{opts}</select>'
                 + (_pic_select(sel, posted_img) if pic_offers else "")
                 + f'</div>')
@@ -3016,7 +3016,7 @@ def create_purchase(imported: dict = None):
       <template id="item-opts">{all_options}</template>
 
       {_po_form_script_html()}
-      {BYP.FIND_JS}
+      {IF.assets()}
       {FD.script('form[action$="/purchase/create"]', "purchase order", resumed=resuming)}
 
       <script>
@@ -3108,9 +3108,9 @@ def create_purchase(imported: dict = None):
            inline oninput (recalc, or xlFill on the description), so a row added
            by cloning the template is live the moment it lands. */
         function bind() {{
-          /* The item search box keeps its own handler — findItem() — and is
-             not a money field, so it is never bound to recalc(). */
-          document.querySelectorAll('#lines input:not(.pick-find)').forEach(function (el) {{
+          /* The type-to-search box itemfind draws (.if-box) is not a money
+             field, so it is never bound to recalc(). */
+          document.querySelectorAll('#lines input:not(.if-box)').forEach(function (el) {{
             el.oninput = recalc;
           }});
         }}
@@ -5311,9 +5311,7 @@ def _edit_form_page(po: dict, id: str, *, error: str = "", may_number: bool,
           <div id="lines">{rows_html}</div>
           </div>
           <div class="ed-add">
-            <input type="search" id="ed-find" oninput="edFind(this)" autocomplete="off"
-                   placeholder="{BYP.FIND_PLACEHOLDER}" aria-label="Search items to add"/>
-            <select id="ed-src" aria-label="Item to add">{src_opts}</select>
+            <select id="ed-src" aria-label="Item to add"{IF.ATTR}>{src_opts}</select>
             <button type="button" class="btn btn-ghost" onclick="edAddPick()">+ Add picked item</button>
             <button type="button" class="btn btn-ghost" onclick="edAddBlank()">+ Add free-text line</button>
           </div>
@@ -5400,6 +5398,7 @@ def _edit_form_page(po: dict, id: str, *, error: str = "", may_number: bool,
       </form>
 
       {_po_form_script_html()}
+      {IF.assets()}
 
       <script>
         var EDSRC = {src_map};
@@ -5457,16 +5456,8 @@ def _edit_form_page(po: dict, id: str, *, error: str = "", may_number: bool,
             row.querySelector('input[name="line_qty"]').value = e.remaining;
           }}
           sel.value = '';
+          if (window.itemFind) {{ itemFind.sync(sel); }}
           recalc();
-        }}
-        function edFind(inp) {{
-          var words = inp.value.toLowerCase().split(/\\s+/).filter(function (w) {{ return w; }});
-          var sel = document.getElementById('ed-src');
-          sel.querySelectorAll('option').forEach(function (o) {{
-            if (!o.value) return;
-            var t = (o.getAttribute('data-s') || o.textContent).toLowerCase();
-            o.hidden = !words.every(function (w) {{ return t.indexOf(w) !== -1; }});
-          }});
         }}
         function recalc() {{
           document.querySelectorAll('#lines .line-row').forEach(function (row) {{

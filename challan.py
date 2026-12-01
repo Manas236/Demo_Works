@@ -605,10 +605,14 @@ def _extra_row_html(desc="", qty="", unit="", pick="", spec=None) -> str:
 
 
 def _extras_section_html(stored: list = None, posted=None,
-                         with_ref: bool = False) -> str:
-    """The *Extra items* section — `extraitems.extras_section_html()`."""
+                         with_ref: bool = False, finder: bool = True) -> str:
+    """The *Extra items* section — `extraitems.extras_section_html()`.
+
+    `finder` False when the page's BOQ grid already loads the type-to-search
+    component (1 Dec 2026), so it loads once."""
     return EX.extras_section_html(stored, posted, fmt_qty=BQ._fmt_qty,
-                                  with_ref=with_ref, two_qty=True)
+                                  with_ref=with_ref, two_qty=True,
+                                  finder=finder)
 
 
 # =============================================================================
@@ -1141,7 +1145,9 @@ def _entry_form(boq: dict, data: dict, error: str = "",
         data.get("_xposted"),
         # A challan raised from an order keeps each row's order line through
         # an edit (17 Nov 2026); every other challan renders as it always did.
-        with_ref=bool((dc or {}).get("source_po_id")))
+        with_ref=bool((dc or {}).get("source_po_id")),
+        # The BOQ grid loads itemfind.assets() itself (1 Dec 2026).
+        finder=not (not lines_locked and not from_po and not standalone))
     if standalone:
         intro_html = ("<b>No BOQ</b> &middot; a standalone challan. Its lines are "
                       "the items below; it is never billed on an RA bill.")

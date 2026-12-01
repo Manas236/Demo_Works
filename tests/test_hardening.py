@@ -323,12 +323,17 @@ def test_script_close_in_a_clause_cannot_break_out(seeded, client):
     #   counted from the leaf itself, so this stays an EXACT count.
     # ⚠ And, from 25 November 2026 (§0 ninetieth block), the price summary
     #   page's terms editor — counted from the leaf, the same way.
+    # ⚠ And, from 1 December 2026 (§0 ninety-fourth block), the type-to-search
+    #   component `itemfind.assets()` the BOQ form's spec pickers load —
+    #   counted from the leaf, the same way.
     import chrome
     import formdraft
+    import itemfind
     import pricesummary
     expected = (1 + chrome.CHROME_SCRIPT.count("<script>")
                 + formdraft.script("form", "x").count("<script>")
-                + pricesummary.EDITOR_JS.count("<script>"))
+                + pricesummary.EDITOR_JS.count("<script>")
+                + itemfind.assets().count("<script>"))
     assert html.count("<script>") == html.count("</script>") == expected
 
 

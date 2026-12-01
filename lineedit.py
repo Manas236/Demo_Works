@@ -35,6 +35,7 @@ A LEAF: imports `pipeline` and `roundoff` only.
 
 import json
 
+import itemfind as IF  # type-to-search on the add-a-line dropdown — the leaf (1 Dec 2026)
 import pipeline as P
 import roundoff as RO
 
@@ -393,15 +394,7 @@ def editor_html(rows: list, *, gst: bool = True, field: str = FIELD,
       if (!e) return;
       var r = {}; for (var k in e.row) { r[k] = e.row[k]; }
       ROWS.push(r); pick.value = ''; draw();
-    });
-    var find = document.getElementById('le-find');
-    if (find) find.addEventListener('input', function () {
-      var w = find.value.toLowerCase().split(/\\s+/).filter(function (x) { return x; });
-      Array.prototype.forEach.call(pick.querySelectorAll('option'), function (o) {
-        if (!o.value) return;
-        var t = o.textContent.toLowerCase();
-        o.hidden = !w.every(function (x) { return t.indexOf(x) !== -1; });
-      });
+      if (window.itemFind) { itemFind.sync(pick); }
     });
   }
   var form = document.querySelector('%(sel)s');
@@ -420,10 +413,10 @@ def editor_html(rows: list, *, gst: bool = True, field: str = FIELD,
             f'<optgroup label="{P.esc(g)}">' + "".join(
                 f'<option value="{P.esc(e["value"])}">{P.esc(e["label"])}</option>'
                 for e in es) + "</optgroup>" for g, es in groups.items())
-        src_bar = (f'<div class="le-bar"><input type="search" id="le-find" '
-                   f'placeholder="Search, e.g. GI 50" aria-label="Search lines to add" '
-                   f'autocomplete="off"/><select id="le-src" aria-label="Line to add" '
-                   f'style="max-width:32rem;">{opts}</select>'
+        # Type-to-search (1 Dec 2026): `itemfind.py` turns this dropdown into
+        # the search box, so the separate `le-find` box is gone.
+        src_bar = (f'<div class="le-bar"><select id="le-src" aria-label="Line to add" '
+                   f'style="max-width:32rem;"{IF.ATTR}>{opts}</select>'
                    f'<button type="button" class="btn btn-ghost" id="le-add-src">'
                    f'+ Add picked line</button></div>')
     return f"""{EDITOR_CSS}
@@ -436,7 +429,7 @@ def editor_html(rows: list, *, gst: bool = True, field: str = FIELD,
   <button type="button" class="btn btn-ghost" id="le-add">+ Add line</button>
   <button type="button" class="btn btn-ghost" id="le-add-head">+ Add heading</button>
 </div>
-{script}"""
+{script}{IF.assets() if sources else ""}"""
 
 
 # ── Imported extra lines (31 Oct 2026, §0 sixty-fourth block, Part 5) ────────

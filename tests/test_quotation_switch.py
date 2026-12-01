@@ -510,4 +510,7 @@ def test_specpick_is_a_leaf():
     from test_import_directions import imports_of
     ours = {m.stem for m in (pathlib.Path(__file__).resolve().parent.parent).glob("*.py")}
     assert imports_of("specpick", top_level_only=True) & ours == {"store", "pipeline"}
-    assert imports_of("specpick") & ours == {"store", "pipeline", "spec"}
+    # `itemfind` (1 Dec 2026, type-to-search on the two pickers) is reached in
+    # `page_pieces()`'s body only, and it imports nothing at all
+    # (tests/test_import_directions.py), so it adds no edge anywhere.
+    assert imports_of("specpick") & ours == {"store", "pipeline", "spec", "itemfind"}

@@ -331,11 +331,11 @@ SECTION_HTML = """<!-- ════════ SECTION 3: ITEMS — from the sp
   <div class="picker-bar" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr) 90px auto;">
     <div class="form-group" style="margin:0;">
       <label for="picker-spec">Specification</label>
-      <select id="picker-spec" onchange="onSpecPicked()">{spec_opts}</select>
+      <select id="picker-spec" onchange="onSpecPicked()" data-find="item">{spec_opts}</select>
     </div>
     <div class="form-group" style="margin:0;">
       <label for="picker-variant">Size / variant</label>
-      <select id="picker-variant" disabled><option value="">&#8212;</option></select>
+      <select id="picker-variant" disabled data-find="item"><option value="">&#8212;</option></select>
     </div>
     <div class="form-group" style="margin:0;">
       <label for="picker-qty">Qty</label>
@@ -452,6 +452,7 @@ function addProduct() {
   });
 
   specEl.value = '';
+  if (window.itemFind) { itemFind.sync(specEl); }
   onSpecPicked();
   qtyEl.value = '1';
   render();
@@ -567,9 +568,19 @@ SEAMS = ("picker_section", "catalog_load_error", "restore_component_rids",
 
 
 def page_pieces(specs: dict) -> dict:
-    """The eight fills for the library mode, ready for `page.format(**pieces)`."""
+    """The eight fills for the library mode, ready for `page.format(**pieces)`.
+
+    The item section carries `itemfind.assets()` (1 Dec 2026, §0 ninety-fourth
+    block): the two pickers above are `data-find="item"` and become
+    type-to-search in the browser. Imported HERE, in the function body, so
+    this leaf's module-level graph stays `store` + `pipeline`; `itemfind`
+    imports nothing at all. A `.format()` VALUE is never re-parsed, so its
+    single braces arrive as written.
+    """
+    import itemfind as IF
     return {
-        "picker_section":         SECTION_HTML.replace("{spec_opts}", spec_options_html(specs)),
+        "picker_section":         (SECTION_HTML.replace("{spec_opts}", spec_options_html(specs))
+                                   + IF.assets()),
         "catalog_load_error":     CATALOG_LOAD_ERROR,
         "restore_component_rids": RESTORE_COMPONENT_RIDS_JS,
         "picker_add_js":          PICKER_ADD_JS,

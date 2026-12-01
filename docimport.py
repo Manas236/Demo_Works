@@ -96,6 +96,7 @@ import branding as B
 import challan as DC
 import employee as EMP
 import measurement as MS
+import itemfind as IF  # type-to-search on the row-match dropdowns — the leaf (1 Dec 2026)
 import pipeline as P
 import po_draft as DPO
 import purchase as PU
@@ -596,7 +597,7 @@ class QuotationKind(Kind):
                                 f'{P.esc(self._variant_text(specs[sid], i))}</option>')
             body.append(f'<tr><td class="imp-rn">{int(r["row"])}</td>'
                         f'<td>{P.esc(r["text"])}</td>'
-                        f'<td><select name="match_{int(r["row"])}">{"".join(opts)}</select>'
+                        f'<td><select name="match_{int(r["row"])}"{IF.ATTR}>{"".join(opts)}</select>'
                         f'<div class="imp-note">{P.esc(r["why"])}</div></td></tr>')
         return f"""
     <div class="imp-card">
@@ -928,7 +929,7 @@ class BoqLineKind(Kind):
                 f'<tr><td class="imp-rn">{int(r["row"])}</td>'
                 f'<td>{P.esc(r["section"])}</td><td>{P.esc(r["item"])}</td>'
                 f'<td>{P.esc((r["desc"] or "")[:90])}</td><td>{P.esc(r["qty"])}</td>'
-                f'<td><select name="match_{int(r["row"])}">{"".join(opts)}</select>'
+                f'<td><select name="match_{int(r["row"])}"{IF.ATTR}>{"".join(opts)}</select>'
                 f'<div class="imp-note">{status}'
                 + (f' &middot; {P.esc(r["why"])}' if r["why"] and r["why"] != "left out" else "")
                 + '</div></td></tr>')
@@ -1809,6 +1810,7 @@ def _page(title: str, body: str) -> str:
 {body}
   <footer><p>{B.COMPANY_NAME} · {B.APP_SUBTITLE}</p></footer>
 </main>
+{IF.assets() if IF.MARKER in body else ""}
 </body></html>"""
 
 

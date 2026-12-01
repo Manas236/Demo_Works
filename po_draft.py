@@ -89,6 +89,7 @@ import hsnfill as HF   # the ONE HSN rule — the leaf (29 Oct 2026)
 import lineimage as LI   # pictures beside a line — the leaf (21 Oct 2026)
 import pipeline as P
 import formdraft as FD  # an unsaved form survives Back — Resume / Discard (31 Oct 2026)
+import itemfind as IF  # type-to-search on the item dropdowns — the leaf (1 Dec 2026)
 import settings as SET
 import docnum as DN    # the typed number, forward only (31 Oct 2026, §0 64th, Part 3)
 import extraitems as EX  # extra items + the optional project — the leaf (17 Nov 2026)
@@ -592,8 +593,10 @@ def parse_extras(form, stored: list = None) -> tuple:
                            cap_msg="Raise more than one inquiry.")
 
 
-def _extras_html(stored: list = None, posted=None) -> str:
-    return EX.extras_section_html(stored, posted, **_extras_kw())
+def _extras_html(stored: list = None, posted=None, finder: bool = True) -> str:
+    # `finder` False when the BOQ grid on the same page already loads the
+    # type-to-search component (1 Dec 2026) — it loads once.
+    return EX.extras_section_html(stored, posted, finder=finder, **_extras_kw())
 
 
 def is_extra(row) -> bool:
@@ -938,6 +941,7 @@ function edAddBoq() {
   put('it_item_no', row.item_no); put('it_desc', row.description);
   put('it_hsn', row.hsn); put('it_unit', row.unit); put('it_qty', row.qty);
   sel.value = '';
+  if (window.itemFind) { itemFind.sync(sel); }
 }
 
 function edDel(btn) {
@@ -977,7 +981,7 @@ def _boq_source_html(boq: dict) -> str:
     opts = "".join(f'<option value="{P.esc(lid)}">{P.esc(r["item_no"])} &middot; '
                    f'{P.esc(" ".join(r["description"].split())[:90])}</option>'
                    for lid, r in lines.items())
-    return (f'<select id="ed-boq" aria-label="A line from the schedule" style="max-width:28rem;">'
+    return (f'<select id="ed-boq" aria-label="A line from the schedule" style="max-width:28rem;"{IF.ATTR}>'
             f'<option value="">&#8212; a line from {P.esc(boq.get("ref") or "the BOQ")} &#8212;</option>'
             f'{opts}</select><button type="button" class="btn btn-ghost" '
             f'onclick="edAddBoq()">+ Add from the BOQ</button>')
@@ -1116,7 +1120,9 @@ def _entry_form(boq: dict, data: dict, error: str = "",
     # (17 Nov 2026, §0 seventy-sixth block).
     extras_html = _extras_html(
         [r for r in (po or {}).get("items") or [] if is_extra(r)],
-        data.get("_xposted"))
+        data.get("_xposted"),
+        # The BOQ grid loads itemfind.assets() itself (1 Dec 2026).
+        finder=not picker)
 
     return _page(f"""<!DOCTYPE html><html lang="en">
 <head>

@@ -32,6 +32,7 @@ import pytest
 import address
 import boq as BQ
 import buypick as BYP
+import itemfind as IF
 import purchase as PU
 from store import STORE
 
@@ -423,17 +424,23 @@ def test_revising_or_deleting_the_boq_after_save_moves_nothing(client, hidden):
 # ══ 6. The page ═════════════════════════════════════════════════════════════
 
 def test_the_page_carries_the_search_box_and_one_option_list(client, hidden):
+    # ⚠ 1 Dec 2026 (CLIENT_CHANGES.md §0 ninety-fourth block): the separate
+    #   `pick-find` box and `findItem()` were REPLACED by itemfind.py, which
+    #   turns the item dropdown itself into type-to-search. The same three
+    #   facts are held against the new marker: the search is on the page, it
+    #   posts nothing, and bind() keeps it away from recalc().
     _seed()
     _boq("b1", "B-1", "2026-10-01", [_line("l1", "Ball valve 25mm", s_base=1.0)])
     html = client.get("/purchase/create").get_data(as_text=True)
-    assert 'class="pick-find"' in html and "function findItem(" in html
+    assert 'data-find="item"' in html and html.count(IF.SCRIPT_MARK) == 1
+    assert 'class="pick-find"' not in html and "function findItem(" not in html
     assert '<template id="item-opts">' in html and "function fillOptions(" in html
     # the full list is written once; empty rows carry the placeholder alone
     assert html.count(f'value="{V("b1", "l1")}"') == 1
-    # the search box is never posted
-    assert 'name="pick-find"' not in html
+    # the search box is drawn by the script and carries no name: never posted
+    assert "box.setAttribute('name'" not in IF.JS and "box.name" not in IF.JS
     # bind() must not hand the search box to recalc()
-    assert "#lines input:not(.pick-find)" in html
+    assert "#lines input:not(.if-box)" in html
 
 
 def test_the_boq_option_text_is_escaped(client, hidden):
@@ -503,4 +510,6 @@ def test_the_full_name_is_the_tooltip_and_the_search_text(client, hidden):
     assert 'title="Supply of very long words' in opt
     assert "mild steel tail" in opt.split('data-s="', 1)[1].split('"', 1)[0]
     assert "Mild Steel tail" not in opt.split(">", 1)[1]      # cut from the label
-    assert "getAttribute('data-s')" in BYP.FIND_JS
+    # what the type-to-search matches (itemfind.py, 1 Dec 2026 — was
+    # buypick.FIND_JS)
+    assert "getAttribute('data-s')" in IF.JS

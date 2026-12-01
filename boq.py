@@ -81,6 +81,7 @@ import demo_data as DD
 import hsnfill as HF   # the ONE HSN rule — the leaf (29 Oct 2026)
 import pipeline as P
 import formdraft as FD  # an unsaved form survives Back — Resume / Discard (31 Oct 2026)
+import itemfind as IF  # type-to-search on the spec / size dropdowns — the leaf (1 Dec 2026)
 import roundoff as RO  # the paisa and the rupee round-off tick, the leaf (31 Oct 2026)
 import series as SER   # the document-number FLOOR and the one scan per series (25 Sep 2026)
 import boqexcess as BX  # billing above the BOQ quantity, with a reason — the leaf (17 Nov 2026)
@@ -5379,13 +5380,13 @@ function lineBody(i, L) {
     +   fld(i, 'item_no', 'Item No.' + srcChip(L), L.item_no, itemPlaceholder(i))
     +   fld(i, 'parent_item_no', 'Under item', L.parent_item_no, '4')
     +   '<div class="form-group lc-src"><label>Spec library</label>'
-    +     '<select onchange="fillFromSpec(' + i + ',this.value)">'
+    +     '<select onchange="fillFromSpec(' + i + ',this.value)" data-find="item">'
     +       specOptions(picked) + '</select></div>'
     +   '<div class="form-group"><label>Variant</label>'
     +     (sp && !isUnsized(sp)
-        ? '<select onchange="fillFromVariant(' + i + ',this.value)">'
+        ? '<select onchange="fillFromVariant(' + i + ',this.value)" data-find="item">'
           + variantOptions(picked, L._variant) + '</select>'
-        : '<select disabled><option>' + (sp ? '(unsized)' : '&#8212;') + '</option></select>')
+        : '<select disabled data-find="item"><option>' + (sp ? '(unsized)' : '&#8212;') + '</option></select>')
     +   '</div>'
     + '</div>';
 
@@ -6395,6 +6396,7 @@ function insertFamily() {
     }
   }
   el('bulk-spec').value = '';
+  if (window.itemFind) { itemFind.sync(el('bulk-spec')); }
   renderLines();
   /* The viewport does not move: the next insert is another selection in the
      picker directly above, and the section bar's line count updates in place. */
@@ -7551,7 +7553,7 @@ def create_boq(imported: dict = None, editing: dict = None):
       <div class="bulk-bar">
         <div class="form-group" style="flex:2 1 320px;">
           <label for="bulk-spec">Insert a spec as a whole family</label>
-          <select id="bulk-spec"></select>
+          <select id="bulk-spec"{IF.ATTR}></select>
         </div>
         <div class="form-group" style="flex:0 0 90px;">
           <label for="bulk-section">Into</label>
@@ -7617,6 +7619,7 @@ def create_boq(imported: dict = None, editing: dict = None):
 
   <footer><p>{B.COMPANY_NAME} · {B.APP_SUBTITLE}</p></footer>
 </main>
+{IF.assets()}
 {js}
 </body></html>"""
     return _page(template)

@@ -120,7 +120,7 @@ CLAUSE_CHARS = 160
 # the unit. A native dropdown sizes its popup to the longest option, and at
 # 150 characters Chrome pushed it off the left edge of the window, cutting off
 # exactly the part that says what the item is. The FULL name is the option's
-# tooltip and what the search box matches; the stored name is never cut.
+# tooltip and what the type-to-search matches; the stored name is never cut.
 OPTION_CHARS = 70
 OPTION_CLAUSE_CHARS = 40
 
@@ -364,7 +364,8 @@ def _group_html(label: str, entries: list, selected: str) -> str:
     for e in entries:
         sel = " selected" if e["value"] == selected else ""
         # `title` is the full name, shown on hover; `data-s` is what the
-        # search box matches, so a word cut off the label is still found.
+        # type-to-search (itemfind.py) matches, so a word cut off the label
+        # is still found.
         full = e.get("name") or e["label"]
         find = (e.get("find") or full).lower()
         out += (f'<option value="{P.esc(e["value"])}"{sel} title="{P.esc(full)}" '
@@ -400,33 +401,10 @@ def prefill_maps(*, with_spec: bool, spec: list = None, boq: list = None) -> tup
     return rates, makes
 
 
-# The search box above each item dropdown. Plain text with SINGLE braces: it
-# is substituted into the page as a value, never re-parsed as an f-string.
-FIND_PLACEHOLDER = "Search items, e.g. GI 50"
-
-FIND_JS = """<script>
-/* Filter one row's item dropdown as you type. Every word must appear
-   (case-insensitive, anywhere in the option's text), so "gi 50" finds a
-   50 mm GI pipe. A matched option is never auto-selected. */
-function findItem(inp) {
-  var row = inp.closest('.line-row');
-  var sel = row ? row.querySelector('select[name="line_product_id"]') : null;
-  if (!sel) return;
-  var words = inp.value.toLowerCase().split(/\\s+/).filter(function (w) { return w; });
-  var opts = sel.querySelectorAll('option');
-  for (var i = 0; i < opts.length; i++) {
-    var o = opts[i];
-    if (!o.value) { o.hidden = false; continue; }
-    var t = (o.getAttribute('data-s') || o.textContent).toLowerCase();
-    var ok = words.every(function (w) { return t.indexOf(w) !== -1; });
-    o.hidden = !ok;
-  }
-  var groups = sel.querySelectorAll('optgroup');
-  for (var g = 0; g < groups.length; g++) {
-    groups[g].hidden = !groups[g].querySelector('option:not([hidden])');
-  }
-}
-</script>"""
+# The search box that sat above each item dropdown (FIND_JS / findItem,
+# 31 Oct 2026) was REPLACED on 1 December 2026 by `itemfind.py`, which turns
+# the dropdown itself into type-to-search. `data-s` above is still what it
+# matches.
 
 
 # =============================================================================

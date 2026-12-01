@@ -28,6 +28,7 @@ Imports: `pipeline`, `store`, and the leaves `buypick`, `units` and
 """
 
 import buypick as BYP
+import itemfind as IF  # type-to-search on the library dropdown — the leaf (1 Dec 2026)
 import lineimage as LI
 import pipeline as P
 import dcqty as DQ   # the challan's two quantity columns — the leaf (17 Nov 2026)
@@ -258,9 +259,8 @@ def extra_row_html(desc="", qty="", unit="", pick="", spec=None, *,
                f'<input type="hidden" name="xi_ref" value="{P.esc(ref)}"/>')
     if make is None and pcs is None and image_row is None:
         return f"""
-        <div class="line-row" style="display:grid;grid-template-columns:minmax(150px,1fr) minmax(180px,1.4fr) minmax(200px,2fr) 110px {'90px 90px' if two is not None else '90px'} 34px;gap:.5rem;align-items:center;margin-bottom:.45rem;">
-          <input type="text" placeholder="{BYP.FIND_PLACEHOLDER}" oninput="findItem(this)" aria-label="Search the library"/>{ref_box}
-          <select name="line_product_id" onchange="{pfx}Pick(this)" aria-label="Specification library">{opts}</select>
+        <div class="line-row" style="display:grid;grid-template-columns:minmax(220px,2fr) minmax(200px,2fr) 110px {'90px 90px' if two is not None else '90px'} 34px;gap:.5rem;align-items:center;margin-bottom:.45rem;">{ref_box}
+          <select name="line_product_id" onchange="{pfx}Pick(this)" aria-label="Specification library"{IF.ATTR}>{opts}</select>
           <input type="text" name="xi_desc" value="{P.esc(desc)}" maxlength="{desc_max}"
                  placeholder="Description (required)" aria-label="Description"/>
           {UN.select_html("xi_unit", unit, blank="Unit")}
@@ -283,8 +283,7 @@ def extra_row_html(desc="", qty="", unit="", pick="", spec=None, *,
                f'maxlength="{PCS_MAX}" placeholder="Pcs" aria-label="Pieces"/>')
     return f"""
         <div class="line-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.5rem;align-items:center;margin-bottom:.45rem;">
-          <input type="text" placeholder="{BYP.FIND_PLACEHOLDER}" oninput="findItem(this)" aria-label="Search the library"/>{ref_box}
-          <select name="line_product_id" onchange="{pfx}Pick(this)" aria-label="Specification library">{opts}</select>
+          {ref_box}<select name="line_product_id" onchange="{pfx}Pick(this)" aria-label="Specification library"{IF.ATTR}>{opts}</select>
           <input type="text" name="xi_desc" value="{P.esc(desc)}" maxlength="{desc_max}"
                  placeholder="Description (required)" aria-label="Description"/>{make_box}
           {UN.select_html("xi_unit", unit, blank="Unit")}
@@ -312,12 +311,16 @@ def extras_section_html(stored: list = None, posted=None, *,
                         with_make: bool = False, make_max: int = 60,
                         with_pcs: bool = False, with_image: bool = False,
                         fmt_qty=None, with_ref: bool = False,
-                        two_qty: bool = False) -> str:
+                        two_qty: bool = False, finder: bool = True) -> str:
     """
     The *Extra items* section.
 
     `fmt_qty` formats a stored quantity for its box — the caller's own
     (`boq._fmt_qty()`); this leaf may not import `boq.py`.
+
+    `finder` (1 Dec 2026) carries `itemfind.assets()` — the type-to-search
+    the library dropdown is enhanced by. A page that already loads it (the
+    BOQ grid above, `boqpick.grid_html()`) passes False, so it loads ONCE.
 
     Filled from what was just posted (a refused POST comes back as typed),
     else from the document's stored extras, else one blank row.
@@ -385,5 +388,5 @@ def extras_section_html(stored: list = None, posted=None, *,
       <button type="button" class="btn btn-ghost" onclick="{pfx}AddExtra()"
               style="margin-top:.3rem;">+ Add item</button>
     </div>
-    {BYP.FIND_JS}{_js(pfx)}"""
+    {IF.assets() if finder else ""}{_js(pfx)}"""
 
