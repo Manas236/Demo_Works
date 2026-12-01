@@ -4689,6 +4689,7 @@ def _edit_row_html(*, k="", pick="", hdr=False, lid="", name="", part="",
         <div class="line-row" data-qty="{P.esc(qty)}">
           <span class="ed-item">{hidden}
             <input type="text" name="line_name" value="{P.esc(name)}" data-lid="{P.esc(lid)}"
+                   title="{P.esc(name)}" oninput="this.title=this.value"
                    maxlength="{LINE_NAME_MAX}" placeholder="Description"/>
             <input type="text" name="line_part" value="{P.esc(part)}"
                    maxlength="{LINE_PART_MAX}" placeholder="Part / item no"/>{pic}</span>
@@ -5444,7 +5445,7 @@ def _edit_form_page(po: dict, id: str, *, error: str = "", may_number: bool,
           var row = edNewRow();
           row.querySelector('input[name="line_pick"]').value = v;
           var nm = row.querySelector('input[name="line_name"]');
-          nm.value = e.name || ''; nm.setAttribute('data-lid', e.lid || '');
+          nm.value = e.name || ''; nm.title = nm.value; nm.setAttribute('data-lid', e.lid || '');
           row.querySelector('input[name="line_part"]').value = e.part_no || '';
           row.querySelector('input[name="line_hsn"]').value = e.hsn || '';
           row.querySelector('input[name="line_unit"]').value = e.unit || '';
@@ -5485,17 +5486,36 @@ def _edit_form_page(po: dict, id: str, *, error: str = "", may_number: bool,
 # digits (the reprice form's 90px track cut the last two off), qty, unit,
 # rate, discount, amount, and the move/remove buttons. Scoped to `.po-ed`,
 # which only `/purchase/edit` draws, so every printed page is byte-identical.
+#
+# ⚠ Retuned 1 Dec 2026: measured in Chrome at 1920px the row is 989px (main's
+# 1100px cap, so 1366px gives the same card) and the old tracks asked for
+# 1067px, pushing the buttons out of the card; and the HSN header track (11ch
+# of the header font, 89px) was narrower than the HSN boxes (min-width:10ch
+# of the mono font, 120px rendered), so header and rows did not line up.
+# Now ONE track list, `EDIT_GRID_TRACKS`, for `.line-head`, `.line-row` and
+# the extra-parts `.xl-head` / `.xl-row`; every track but the item is a px
+# width; the boxes take compact side padding and `min-width:0` so no box is
+# wider than its track; the three buttons are a fixed 26px each. Minimum row:
+# 13rem + 664px of tracks + 8 gaps of .55rem = 942.4px, 46.6px inside 989px.
+# HSN: 8 digits x 0.61 x 14.08px + 2 x 7.2px padding + 3px border = 86.1px
+# in a 96px track. `tests/test_purchase_edit_grid_fit.py` pins all of it.
+EDIT_GRID_TRACKS = "minmax(13rem,1fr) 96px 96px 64px 64px 100px 60px 100px 84px"
 EDIT_FORM_STYLES = """
 <style>
   .rp-hsn .po-ed .line-row, .rp-hsn .po-ed .line-head {
-    grid-template-columns:minmax(14rem,1fr) 110px 11ch 80px 80px 110px 70px 110px 92px;
+    grid-template-columns:""" + EDIT_GRID_TRACKS + """;
   }
   .po-ed input[name="line_hsn"], .xl-row input[name="extra_hsn"] {
-    font-family:'SFMono-Regular',Consolas,monospace; min-width:10ch;
+    font-family:'SFMono-Regular',Consolas,monospace;
   }
   .xl-head, .xl-row {
-    grid-template-columns:1fr 110px 11ch 80px 80px 110px 70px 110px 34px;
+    grid-template-columns:""" + EDIT_GRID_TRACKS + """;
   }
+  .po-ed .line-row > input, .xl-row > input, .xl-row > select {
+    min-width:0; padding-left:.45rem; padding-right:.45rem;
+  }
+  .po-ed .ed-acts .btn-remove-line { width:26px; padding-left:0; padding-right:0;
+                                     text-align:center; }
   .po-ed .ed-item { display:flex; flex-direction:column; gap:.25rem; min-width:0; }
   .po-ed .ed-acts { display:flex; gap:.15rem; }
   .po-ed .ed-hdr { background:#f5f7fa; }
@@ -5504,6 +5524,7 @@ EDIT_FORM_STYLES = """
   .ed-add select { max-width:34rem; }
   @media (max-width:640px){
     .rp-hsn .po-ed .line-row, .rp-hsn .po-ed .line-head { grid-template-columns:1fr 70px 110px; }
+    .xl-row { grid-template-columns:1fr 70px 90px; }
   }
 </style>
 """

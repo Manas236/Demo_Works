@@ -114,7 +114,11 @@ def test_the_hsn_box_takes_all_eight_digits(client, shop):
     page = client.get(f"/purchase/edit/{po['id']}").get_data(as_text=True)
     assert f'name="line_hsn" value="' in page and f'maxlength="{PU.HSN_MAX}"' in page
     assert PU.HSN_MAX == 8
-    assert "11ch" in PU.EDIT_FORM_STYLES, "the HSN track is wide enough for 8 digits"
+    # The 8-digit width was pinned here as the literal "11ch" until 1 Dec
+    # 2026; that 11ch header track was itself the misalignment (89px against
+    # 120px boxes). The width is now a px track checked by arithmetic in
+    # tests/test_purchase_edit_grid_fit.py::test_the_hsn_track_holds_eight_monospace_digits.
+    assert PU.EDIT_GRID_TRACKS.split()[2] == "96px", "the HSN track is wide enough for 8 digits"
 
 
 # ── Every source, every column, remove, reorder, party — and the print ─────

@@ -1314,6 +1314,27 @@ def _document_html(po: dict) -> str:
 # ROUTES
 # =============================================================================
 
+# The register's column widths (1 Dec 2026). Measured in Chrome at 1920px the
+# `.pk-table` here overflowed its card by 87px: `table-layout:fixed` (from
+# `boqpick.PICKER_CSS`) with no widths set, so the `th.shrink` "Converted"
+# column got its 1% (about 10px) and its nowrap header and refs spilled past
+# the table's right edge. Fixed widths for the short columns, the text columns
+# share the rest and wrap. Its own constant, in this head only: `PICKER_CSS`
+# is spliced into `PO_STYLES`, which `/po/create`'s golden hashes byte for
+# byte, so it cannot be edited for this. Screen only, like `TABLE_FIT_STYLES`.
+# Fixed columns: 7rem + 4.5rem + 9rem = 330px of a ~1052px card.
+LIST_FIT_STYLES = """
+<style>
+@media screen {
+  .tbl-fit > .pk-table th:nth-child(2) { width:7rem; }
+  .tbl-fit > .pk-table th:nth-child(6) { width:4.5rem; }
+  .tbl-fit > .pk-table th:nth-child(7) { width:9rem; white-space:normal; }
+  .tbl-fit > .pk-table td { overflow-wrap:anywhere; }
+}
+</style>
+"""
+
+
 @po_draft_bp.route("/")
 def list_pos():
     """The register — shaped like the BOQ and RA registers, not a new layout."""
@@ -1361,7 +1382,7 @@ def list_pos():
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>{B.page_title(DOC_NAME_PLURAL)}</title>
   {B.HEAD_ICON}
-  {BASE_STYLES}{QUOTATION_STYLES}{P.PIPELINE_STYLES}{PO_STYLES}{TABLE_FIT_STYLES}
+  {BASE_STYLES}{QUOTATION_STYLES}{P.PIPELINE_STYLES}{PO_STYLES}{TABLE_FIT_STYLES}{LIST_FIT_STYLES}
 </head>
 <body>
 {_nav()}

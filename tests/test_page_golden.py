@@ -538,8 +538,14 @@ PAGES = {
     #   digest 8314ea723a0fdcc8 / 74268 exactly. `head`, `shell`, `chrome`
     #   unmoved; every existing register row is byte-identical. The old values:
     #       ("8314ea723a0fdcc8", 74268, {..., "main": "9db6cea2e6477047"})
-    ("draft POs",       "/po/"):                       ("fb00a6aba95299a2", 74359,
-        {"head": "ee075a3c146a36b3", "shell": "a1e6c63a6d4c6ac2", "chrome": "2188f23e97ff0ab1", "main": "d6a146c553c3e319"}),   # §0 76th: moved=['main'], +91 bytes
+    # ⚠ re-baselined 1 December 2026 — `head` ONLY, +277 bytes: the
+    #   register's own column widths (`po_draft.LIST_FIT_STYLES`, the 87px
+    #   `.pk-table` overflow) appended after `TABLE_FIT_STYLES`. `shell`,
+    #   `chrome` and `main` unmoved; no print golden and not `/po/create`'s
+    #   form golden moved. The old values:
+    #       ("fb00a6aba95299a2", 74359, {..., "head": "ee075a3c146a36b3"})
+    ("draft POs",       "/po/"):                       ("cbcfe8f6cd4380ff", 74636,
+        {"head": "f247d2a6e9b7498a", "shell": "a1e6c63a6d4c6ac2", "chrome": "2188f23e97ff0ab1", "main": "d6a146c553c3e319"}),   # 1 Dec 2026: moved=['head'], +277 bytes
     # ⚠ re-baselined 17 November 2026 — `main` ONLY, +78 bytes (§0
     #   seventy-fifth block): the "New DC (no BOQ)" button beside Bills of
     #   Quantities. Measured before the baseline was touched: the page with
