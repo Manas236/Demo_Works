@@ -1312,8 +1312,27 @@ GOLD_PICK_BOQ = "gold-pick"
 #   (`buypick.ensure_seeded()`), exactly as `/dc/create`'s extras section
 #   already does. Old values: whole 180ea2bc312f66a8 / 87589, head
 #   7c5d2bf9720e4cd8, js a22d28750cbdb86b.
-PICK_WHOLE = "78c4ef469b0ad63c"   # was 180ea2bc312f66a8 (§0 76th, extras), was 62c80012381412e0 (§0 64th, number field), was 848964109c809bae (§0 64th, Resume), was cc3d3280b73f3e0e (§0 59th B1)
-PICK_LEN = 147316                 # was 87589 (§0 76th, extras), was 86489 (§0 64th, number field), was 82756 (§0 64th, Resume)
+# ⚠ **RE-BASELINED 1 December 2026 — TYPE-TO-SEARCH and the LINE FILTER**
+#   (CLIENT_CHANGES.md §0 **ninety-fourth** block; this FORM only, by the
+#   operator's instruction, in a commit of its own). `tools` and `js` moved,
+#   +23,016 bytes (147,316 -> 170,332); `head`, `intro`, `vendor`, `details`,
+#   `lines`, `rows` and `payload` are byte-identical. **Not one printed
+#   document's digest in this file moved.** The moves are exactly:
+#     (1) `tools`: the filter box above the table (`<div class="pk-find">`);
+#     (2) `js`: `boqpick._JS_TEMPLATE`'s filter additions, `itemfind.assets()`
+#         (loaded once, by the grid), and in the extras section the old
+#         search input + `buypick.FIND_JS` removed and `data-find="item"` added
+#         to each library dropdown (row and template).
+#   MEASURED before the baseline was touched, in this fixture: the new page
+#   with those strings reverted — assets() removed, the pk-find div removed,
+#   the new `boqpick.js()` output swapped for `68fb389`'s, the two extras
+#   selects given their old search input back and the attribute off, and the
+#   old FIND_JS put back before the extras script — hashes to the OLD
+#   78c4ef469b0ad63c / 147316 exactly, and to every old block digest.
+#   Old blocks: tools bbf296057d6fb154, js ec9514ca7232aa25.
+#   New blocks: tools 9426c4b5bec41ad2, js fce96a149bb09084.
+PICK_WHOLE = "55b0f7ba376f390e"   # was 78c4ef469b0ad63c (§0 94th, type-to-search + filter), was 180ea2bc312f66a8 (§0 76th, extras), was 62c80012381412e0 (§0 64th, number field), was 848964109c809bae (§0 64th, Resume), was cc3d3280b73f3e0e (§0 59th B1)
+PICK_LEN = 170332                 # was 147316 (§0 94th), was 87589 (§0 76th, extras), was 86489 (§0 64th, number field), was 82756 (§0 64th, Resume)
 PICK_BLOCKS = {"head":    "3eb34b3cea2440e0",   # was 7c5d2bf9720e4cd8 (§0 76th, rail Spec Library count), was 68af1da58d9e51a7 (§0 64th), was 2fc16fd060a023cf,
                                                 # was b07f3fb758299248,
                                                 # was af77ecc07bfca6ff,
@@ -1324,10 +1343,10 @@ PICK_BLOCKS = {"head":    "3eb34b3cea2440e0",   # was 7c5d2bf9720e4cd8 (§0 76th
                "vendor":  "715e7c6cd4634448",
                "details": "53b096aa21f5264c",
                "lines":   "10ed04f5fad93d1e",
-               "tools":   "bbf296057d6fb154",   # was 76ba5972ff18f235 (Make)
+               "tools":   "9426c4b5bec41ad2",   # was bbf296057d6fb154 (§0 94th, filter box), was 76ba5972ff18f235 (Make)
                "rows":    "9987f464a6ef64cd",   # was a57b4602a006fa6f (Make)
                "payload": "0b433e5e3f3e5705",
-               "js":      "ec9514ca7232aa25"}   # was a22d28750cbdb86b (§0 76th, extras section)   # was f86b9c1063249df0 (§0 64th, Resume), was 8bbde42b5e5f5415 (§0 59th B1)   # was f1bae1908e487e97 (Make)
+               "js":      "fce96a149bb09084"}   # was ec9514ca7232aa25 (§0 94th, itemfind + filter + extras), was a22d28750cbdb86b (§0 76th, extras section)   # was f86b9c1063249df0 (§0 64th, Resume), was 8bbde42b5e5f5415 (§0 59th B1)   # was f1bae1908e487e97 (Make)
 
 
 def test_the_boq_line_picker_is_unchanged(client, golden_picker):
