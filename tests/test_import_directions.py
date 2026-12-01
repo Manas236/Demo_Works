@@ -1706,6 +1706,23 @@ def test_po_parts_imports_nothing_at_all():
     assert imports_of("po_parts") == set()
 
 
+def test_itemfind_imports_nothing_at_all():
+    """
+    `itemfind.py` (1 December 2026, CLIENT_CHANGES.md §0 ninety-fourth block)
+    is the type-to-search every item dropdown is enhanced by: its stylesheet
+    and script as plain strings, spliced into the create / edit forms by
+    eight modules — `boq`, `boqpick`, `docimport`, `extraitems`, `lineedit`,
+    `po_draft`, `purchase` and `specpick`. A module that many import
+    must sit at the very bottom of the graph, so it is held to `demo_data.py`'s
+    standard (`formdraft.py`'s arrangement): it imports NOTHING, not even the
+    standard library, and can never be half of a cycle.
+    """
+    assert imports_of("itemfind") == set()
+    # ...and it is a FORM component: nothing that prints reaches for it.
+    for mod in ("docsheet", "pricesummary", "branding", "chrome"):
+        assert "itemfind" not in imports_of(mod), f"{mod}.py imports the form component"
+
+
 def test_buypick_is_a_leaf():
     """
     The purchase order's item picker (31 October 2026), held as a WHITELIST:
