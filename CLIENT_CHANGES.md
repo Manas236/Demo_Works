@@ -8220,6 +8220,76 @@ one automatic.
 >
 > **The gate is not lifted and this is not a precedent.**
 
+> ### ⚠ AUTHORISATION — 1 December 2026, prod change — TYPE-TO-SEARCH ON EVERY ITEM PICKER, AND A FILTER ON THE BOQ LINE TABLES
+>
+> **A new block, not an amendment.** The **ninety-fourth** occasion, built in
+> the prod repo on `samruddhi-prod`, on top of `68fb389`, committed locally
+> and **not pushed**. **Client ask from the 1 December 2026 call, no charge.**
+>
+> **The case.** Staff raising a PO type "pipe" and expect every pipe; instead
+> they scroll a long dropdown. Pressing "A" should show the names starting
+> with A, then "AB" narrows it. On every document where a material is picked:
+> BOQ, DC, PO, Product Inquiry, PI and the rest.
+>
+> **Fix A, `itemfind.py`** (a new leaf that imports nothing; ABOUT.md §2p). A
+> progressive enhancement of `<select data-find="item">`: the select stays,
+> named and posting; a text box takes its place and one shared panel lists
+> and filters its options as you type. **Nothing server-side changed**: every
+> POST, `resolve()`, validation and stored record is what it was. Marked: the
+> manual PO's rows and its edit form's add-item picker, the DC and Product
+> Inquiry extra items, the Product Inquiry edit form's schedule line, the BOQ
+> editor's spec, size and bulk-insert pickers, the quotation's spec and size
+> pickers, the add-a-line picker of `lineedit` (PI new / edit, TI edit,
+> quotation edit), and Import from Excel's row-match dropdowns. The old
+> separate search boxes (`buypick.FIND_JS` / `findItem`, `edFind`, `le-find`)
+> are gone, so there is never a second box.
+>
+> **Fix B, the boqpick FILTER** (PO, DC, Product Inquiry, PI, TI and the
+> measurement sheet from a BOQ). Same matching. It hides rows only; a hidden
+> line keeps its tick and quantity and still posts. While it is on, Select
+> all / Clear all act on the lines shown. "Showing X of Y lines, Z ticked in
+> total", and a × to clear. Empty, the table and the POST are today's.
+>
+> **The `/po/create` FORM golden moved and was re-baselined, by instruction,
+> in its own commit** (`tools` and `js` blocks; the measured proof is above
+> the constants in `tests/test_print_golden.py`). **No printed document's
+> digest moved.**
+>
+> **No route, permission, role, schema or stored field added. No Phase 3
+> item's state changed.** No rate, tax, round-off or numbering logic touched.
+>
+> **Judgement calls, declared:**
+> 1. **Ranking is within each option group**; the groups keep their order
+>    (the PO's "Specification library" before its "BOQ items").
+> 2. **`·`, `—` and `–` are separators too**, beside `. - / , ( )`: the
+>    option labels use them between the size and the clause.
+> 3. **Enter with nothing highlighted picks the first result** when something
+>    is typed. Enter never submits a form.
+> 4. **The blank option is not listed** in the panel; clearing the box and
+>    leaving it is how a pick is undone, where the select has a blank.
+> 5. **Focus opens the panel** (a click or a Tab), and focusing the hidden
+>    select (a `<label for>`, the BOQ editor's refocus) moves to the box.
+> 6. **The box follows programmatic changes two ways**: an own-property hook
+>    on each enhanced select's `value` / `selectedIndex`, and an explicit
+>    `itemFind.sync()` at each reset site this pass could edit.
+> 7. **Import from Excel's row-match dropdowns are covered**: each picks a
+>    clause or a BOQ line, one per row.
+> 8. **The filter's count line shows only while a filter is typed.** A child
+>    line is found by its clause's text as well as its own; a heading row
+>    shows only when one of its lines does; the fold is left as it was and
+>    comes back when the filter is cleared.
+> 9. **`specpick` imports the leaf in a function body**, so its module-level
+>    whitelist stays `store` + `pipeline`; `tests/test_quotation_switch.py`'s
+>    whole-module set gains `itemfind`, which imports nothing.
+> 10. **Known, not fixed:** after a BOQ row's spec is picked the editor
+>    redraws the row (as it always has) and focus is not put back, so the size
+>    box is the next click. Not marked in this pass (no item select or not a
+>    select): address, project, tax, status and unit selects; the
+>    DC-from-PO line table; the RA claim grid; the hidden product catalogue's
+>    picker in the frozen `quotation.py`.
+>
+> **The gate is not lifted and this is not a precedent.**
+
 The queue lives in [STATE.md](STATE.md). This file feeds it; it is not it.
 
 Phase 3 scope lives in [CLIENT_CHANGES-2.md](CLIENT_CHANGES-2.md). This file is

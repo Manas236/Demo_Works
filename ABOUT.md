@@ -424,8 +424,9 @@ Consequences you must respect when editing:
 | [series.py](series.py) | 339 | **The document-number FLOOR, and the one scan per series** (25 September 2026, §7 gap 36). Holds `SERIES` — nine numbered series, what each scans and how each reads its highest issued number — plus the floors record and the rule `next = max(existing max in the scope + 1, floor)`. A **fifth leaf**, and the strictest one in the repository: it imports `store` and **nothing else**, not even `pipeline` or `branding`, because it answers an ORDINAL and the prefix, the series segment and Rule 46(b)'s cap stay with the minter. ⚠ It exists because **`boq.py` may not import `settings.py`** — a floor reachable from some minters and not others is not a floor. ⚠ `series -> invoice` and `series -> ra` are both refused: `ra.py` may never import `invoice.py`, and a leaf that imported either would defeat that through the basement. ⚠ **No lock.** The minters stay unguarded scan-max-then-plus-one and `--threads 1` is still load-bearing. |
 | [docnum.py](docnum.py) | 511 | **The MANUAL document number, forward only — a LEAF** (27 October 2026, CLIENT_CHANGES.md §0 fifty-fourth block, item A). Holds the rule *accepted ⟺ entered > the highest ordinal EVER used in this scope, or entered == the prefilled default*, the **high-water ledger** that makes "ever" outlive a deleted record (`STORE["settings"]["document_number_highwater"]`, raised by `note_used()` on every save), the cross-collection tax-invoice scan, and `number_field()` — the one control all four create forms render, prefix and FY as un-postable text, only the tail typeable. ⚠ **It exists because `ra.py` may never import `invoice.py`**: a TI number can be in `invoices.ref`, `ra_bills.tax_invoice_ref` or `merged_ras.tax_invoice_ref`, and a check written inside either module would defeat that prohibition through the basement — `docsheet.py`'s and `series.py`'s argument, a third time. Imports `store` and `pipeline` and nothing else from the app; **not `auth`** — the four document modules answer the permission themselves and pass the boolean in. ⚠ **It does not feed the AUTOMATIC minter**: `series.next_seq()` is untouched and every automatic number is what it always was, which is why no golden moved (§7 gap 83). ⚠ **No lock**, exactly as `series.py`. |
 | [specpick.py](specpick.py) | 580 | **The spec-library picker for a quotation** (12 September 2026) — the embed, the POST rebuild, the GST guard and the eight page seams `quotation.create_quotation()` fills while the catalogue is hidden. A **leaf**: imports `store` and `pipeline` at module level and `spec.ensure_demo_specs` inside `ensure_seeded()` only; never imports `quotation.py` back (the quantity formatter is passed in), and never reads the switch — `quotation.py` decides, this module answers what a library pick is. ⚠ **SUPPLY ONLY**: no installation leg on a quotation, a posted `leg` other than `supply` is refused by line, the GST guard compares `supply_gst_rate` only. Measured on the seed: 5 of 56 clauses carry a blank `supply_hsn`, 22 have no supply rate on any variant (36 of 86 variants) — every one is still offered, with an empty price box. |
-| [buypick.py](buypick.py) | 459 | **The purchase order's item picker** (31 October 2026, CLIENT_CHANGES.md §0 sixtieth block) — the Specification library (while the catalogue is hidden) and the BOQ items (always) as `<optgroup>`s on `/purchase/create`'s rows, the cost-rate and make prefills, the search box script, and `resolve()`, which re-reads a pick's identity at POST. A **leaf**: `store` + `pipeline` at module level, `spec` and `boq` in function bodies only. §5 `/purchase`, *The item picker*; §7 gap 38. |
+| [buypick.py](buypick.py) | 459 | **The purchase order's item picker** (31 October 2026, CLIENT_CHANGES.md §0 sixtieth block) — the Specification library (while the catalogue is hidden) and the BOQ items (always) as `<optgroup>`s on `/purchase/create`'s rows, the cost-rate and make prefills (the search box script it carried until 1 December 2026 is now `itemfind.py`), and `resolve()`, which re-reads a pick's identity at POST. A **leaf**: `store` + `pipeline` at module level, `spec` and `boq` in function bodies only. §5 `/purchase`, *The item picker*; §7 gap 38. |
 | [extraitems.py](extraitems.py) | 332 | **Extra items on a document, and the optional project link** (17 November 2026, CLIENT_CHANGES.md §0 seventy-sixth block) — the repeater lifted out of `challan.py` at its second consumer, the Product Inquiry (`po_draft.py` may not import `challan.py`). `parse_extras()`, `extras_section_html()`, `extra_row_html()`, `is_extra()`, `project_link_from()`, `project_select_html()`. Defaults are the challan's own strings (its pages are byte-identical); the inquiry adds Make, Pcs and a picture by flag. A **leaf**: `store`, `pipeline`, `buypick`, `units`, `lineimage`. §5 `/po`, `/dc`. |
+| [itemfind.py](itemfind.py) | 556 | **Type-to-search on every material / item picker** (1 December 2026, CLIENT_CHANGES.md §0 ninety-fourth block) — a progressive enhancement of `<select data-find="item">`: the select stays named and posting, a text box takes its place, one shared floating panel filters its options live. Also the matcher the boqpick line FILTER uses. CSS + JS as plain strings, `assets()` once per page. A **leaf that imports nothing at all**; never on a print route. §2p. |
 | [dcpo.py](dcpo.py) | 147 | **A delivery challan raised FROM a purchase order — the shared reads** (17 November 2026, CLIENT_CHANGES.md §0 seventy-eighth block). `lines_of(po)` keys every order line (`L:<line_id>` for a line on the order's BOQ, `I:<n>` for another priced line, `X:<n>` for an extra line); `dispatched_by_key()` / `remaining_by_key()` SUM `qty` per `po_key` over the challans whose `source_po_id` is the order — derived, never stored. A **leaf** (`store` only) because `challan.py` and `purchase.py` both need it and may not import each other. §5 `/dc`. |
 | [dcqty.py](dcqty.py) | 145 | **The delivery challan's Qty (Mtr) and Qty (Nos)** (17 November 2026, CLIENT_CHANGES.md §0 eighty-second block). `unit_class()` (mtr / nos / other); `cols()` — how a line PRINTS, a line without `qty_mtr`/`qty_nos` read by its unit, the Unit column naming the second column's unit ("Nos" unless other); `billing_qty()` — the line's OWN unit, the one figure RA-from-DC, `dcpo`, over-dispatch and `pnl` count; `parse_pair()` / `stamp()` / `replay()` for the forms. A **leaf** (`pipeline`). |
 | [boqexcess.py](boqexcess.py) | 244 | **Billing above the BOQ quantity — allowed, never silent** (17 November 2026, CLIENT_CHANGES.md §0 eighty-first block). `ra._validate()` treats `ra.overclaims()` reason `"overclaim"` as a WARNING needing one `excess_reason`; the measurement, not-in-BOQ and dispatched caps stay hard. `snapshot()` / `stamp()` write `excess_lines` + `excess_reason` only when there is excess (never recomputed); `warning_html()` is the amber form table + reason box; `band_html()` / `boq_band_html()` are the screen-only view bands; `ti_excess()` is the TI-from-BOQ cumulative (live BOQ TIs on the chain, summed on `line_id`; RA bills not counted, §7 gap 78). From 26 Nov 2026 (§0 ninety-second block) also stamped on a **delivery challan** and a **measurement sheet** above the BOQ; `refusal()` / `warning_html()` take a `verb` ("dispatched", "measured"; the bill's wording is the byte-identical default). A **leaf** (`store`, `pipeline`). |
@@ -1580,6 +1581,60 @@ STORE["settings"]["price_summary"] = {
   the terms) and in /settings for the ON set. It never blocks and never
   prints. The client's own seed adds up to **150%**, kept verbatim because
   Yogesh has not said otherwise.
+
+### 2p. `itemfind.py` — type-to-search on every item picker (1 December 2026)
+
+CLIENT_CHANGES.md §0 **ninety-fourth** block. The client call of 1 December:
+staff type "pipe" and expect every pipe; "A" should show the A-names and "AB"
+narrow them. On every document where a material is picked.
+
+**A progressive enhancement, and the server never knows.** A
+`<select data-find="item">` stays in the DOM with its `name`, options and
+value, visually hidden, still posting. The script inserts a text box before it
+(class `if-box`, no `name`) and opens ONE shared panel (`#if-panel`,
+`position:fixed`, above everything, flips upward near the bottom) listing the
+select's options, read LIVE each time (variant lists are repopulated). A pick
+sets `select.value` and dispatches bubbling `input` + `change`, so every
+existing handler runs as before. **So every POST, `resolve()`, validation and
+stored record is unchanged** — that is the design rule.
+
+- **Matching:** both sides lowercased, `. - / , ( )` (and the `·` `—` `–` the
+  labels use) and runs of spaces → one space; `data-s` when present, else the
+  text; every query word must match; a ONE-letter word matches only a word's
+  START; ranked whole-name-starts > a-word-starts > anywhere, ties in the
+  select's order **within its optgroup** (groups keep their order). 60 shown,
+  then "N more, keep typing"; "No items match".
+- **Keys:** ↓/↑ move, Enter picks and **never submits**, Esc closes and
+  restores, Tab/blur close without changing the pick; a cleared box on blur
+  goes back to the blank option where the select has one.
+- **The box follows the select** on load, on change, on a programmatic
+  `.value =` / `.selectedIndex =` (an own-property hook on each enhanced
+  select), when its options are replaced or it is disabled (MutationObserver),
+  and on `pageshow`. `itemFind.sync(el)` is exported and called at each reset
+  site anyway. Rows added later are enhanced by the observer; `data-find-on`
+  marks an enhanced select, and a cloned row's dead box is dropped.
+- **Opt-in:** only `data-find="item"`. Marked: `line_product_id` (PO create,
+  DC / inquiry extras), `#ed-src` (PO edit), `#ed-boq` (inquiry edit),
+  `#le-src` (`lineedit` — PI new / edit, TI edit, quotation edit),
+  `#picker-spec` / `#picker-variant` (`specpick`), the BOQ editor's spec and
+  size selects and `#bulk-spec`, and Import from Excel's `match_<row>`.
+- **Exactly once per page**: `assets()` comes from `boqpick.grid_html()`,
+  `extraitems` (`finder=False` where the grid is on the page), `lineedit`
+  (when it has sources), `specpick.page_pieces()`, `boq`'s form, `purchase`'s
+  two forms and `docimport._page()` (only when a marked select is in the
+  body). `tests/test_itemfind.py` counts it on every form.
+- **The boqpick FILTER** (`grid_html()`'s `#pk-find`, same matcher via
+  `itemFind.filterRows`): hides rows only — a hidden line keeps its tick and
+  boxes and still posts (`saveJSON()` never reads visibility); a child is
+  found by its own text and its clause's; while it is on, Select all / Clear
+  all act on the shown lines and the fold is left alone; "Showing X of Y lines,
+  Z ticked in total"; a × clears it. Empty, the grid is today's.
+- **Never on a print route**, and never through `_nav()`. The `/po/create`
+  FORM golden in `tests/test_print_golden.py` moved (`tools`, `js`) and was
+  re-baselined in its own commit with a measured proof; no printed document's
+  digest moved.
+- ⚠ **No JavaScript engine exists on the production box** — the matcher is
+  held by reading its source (`tests/test_itemfind.py`), not by running it.
 
 ### 2k. `chrome.py` — the app shell, and why it is the fourth leaf (14 September 2026)
 
@@ -8555,9 +8610,11 @@ kinds share one row, one rate box and one POST path, and the reprice form
   stripped. ⚠ A native dropdown sizes its popup to its longest option: at 150
   characters Chrome pushed it off the left edge and cut off what the item is.
   The FULL name is each option's `title` (hover) and its `data-s`, which is
-  what the search box matches; the stored name is never cut.
-- **The page:** a search box above each row (every typed word must appear;
-  never posted, never bound to `recalc()`), and the full option list written
+  what the type-to-search matches; the stored name is never cut.
+- **The page:** each row's dropdown is TYPE-TO-SEARCH (`itemfind.py`, §2p, from
+  1 December 2026 — it replaced the separate search box above each row and
+  its `findItem()`); the box it draws is never posted and never bound to
+  `recalc()` (`bind()` skips `.if-box`), and the full option list written
   ONCE in `<template id="item-opts">`, copied into each empty row by
   `fillOptions()` — written into every row, the client's live BOQs put the
   page past half a megabyte. A row returning from a refused POST is written in
