@@ -43,6 +43,7 @@ import uuid
 from collections import deque
 
 from flask import Blueprint, redirect, request, session, url_for
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import branding as B
@@ -65,6 +66,13 @@ auth_bp = Blueprint("auth", __name__)
 # How long a session survives. CLIENT_CHANGES-2.md names no figure; 12 hours
 # covers a working day without leaving a browser logged in overnight.
 SESSION_HOURS = 12
+
+# "Keep me signed in" (8 December 2026, CLIENT_CHANGES.md §0 block of
+# 8 Dec 2026). The director asked to stay signed in on his phone after Chrome is
+# closed. OPT-IN, unticked by default, because the office PCs are shared: a
+# ticked box on a shared PC is the next person signed in as you. A ticked
+# session slides like the 12-hour one does, on a 30-day window instead.
+REMEMBER_DAYS = 30
 
 
 # =============================================================================
@@ -2023,6 +2031,17 @@ def create_user(username: str, display_name: str, password: str,
 
 COMPANY_DOMAIN = "@samruddhifirepvtltd.in"
 
+# Every address a rename may end in (8 December 2026, CLIENT_CHANGES.md §0
+# block of 8 Dec 2026). The director asked for the short form - his own login
+# as yogesh@samruddhifire.in rather than yogeshbankar@samruddhifirepvtltd.in -
+# and Manas ruled both are allowed. COMPANY_DOMAIN stays the first and is the
+# one the messages use as the example.
+#
+# ⚠ These are LOGIN NAMES, not mailboxes. Nothing in this application sends
+#   mail to a username (there is no password-reset e-mail, by agreement), so
+#   allowing a domain here asserts nothing about who owns it.
+COMPANY_DOMAINS = (COMPANY_DOMAIN, "@samruddhifire.in")
+
 # The local part, checked AFTER the value has been lowercased. Deliberately
 # narrower than RFC 5321: these are addresses office staff type into a phone,
 # and every character this leaves out is one that produces a login somebody
@@ -2057,12 +2076,14 @@ def username_format_error(name: str) -> str:
     """
     if not name:
         return "A username is required."
-    if not name.endswith(COMPANY_DOMAIN):
+    domain = next((d for d in COMPANY_DOMAINS if name.endswith(d)), "")
+    if not domain:
         return (f"A username must be a company address ending in "
-                f"{COMPANY_DOMAIN} - for example accounts{COMPANY_DOMAIN}.")
-    local = name[:-len(COMPANY_DOMAIN)]
+                f"{' or '.join(COMPANY_DOMAINS)} - for example "
+                f"accounts{COMPANY_DOMAIN}.")
+    local = name[:-len(domain)]
     if not local:
-        return f"There is nothing in front of the {COMPANY_DOMAIN}."
+        return f"There is nothing in front of the {domain}."
     if not _LOCAL_PART_RE.match(local):
         return ("The part in front of the @ may use letters, digits, a dot, a "
                 "hyphen or an underscore, and nothing else.")
@@ -2265,6 +2286,12 @@ def current_user():
     user = users().get(uid)
     if not user or not user.get("active"):
         return None
+    # ⚠ The stamp and the idle window (8 December 2026) — see SESSION STAMP
+    #   below. Both answer "is THIS cookie still good?", which `active` cannot.
+    if str(session.get(SESSION_STAMP_KEY) or "") != stamp_of(user):
+        return None
+    if _idle_expired():
+        return None
     return user
 
 
@@ -2278,14 +2305,125 @@ def has_perm(perm: str) -> bool:
     return perm == "docnum.override" and _doc_number_implied(user, held)
 
 
-def login_user(user) -> None:
+def login_user(user, remember: bool = False) -> None:
     session.clear()
     session[SESSION_KEY] = user["id"]
+    session[SESSION_STAMP_KEY] = stamp_of(user)
+    session[SESSION_SEEN_KEY] = _epoch()
+    if remember:
+        session[REMEMBER_KEY] = True
     session.permanent = True
 
 
 def logout_user() -> None:
     session.clear()
+
+
+# =============================================================================
+# SESSION STAMP — a password change signs out every other device
+# (CLIENT_CHANGES.md §0 block of 8 Dec 2026)
+# =============================================================================
+#
+# **Why this exists.** The session is a SIGNED COOKIE carrying a user id, and
+# nothing else. `active` is re-read on every request, so DEACTIVATING an account
+# is immediate (§3 *User*). A PASSWORD RESET was not: the old cookie still named
+# the same id, the id still resolved, and a phone that signed in before the
+# reset stayed signed in until its 12 hours ran out. The client's three office
+# staff left on 7 December 2026 and their role logins (sales@, purchase@,
+# accounts@, hr@) are being reset for whoever replaces them, not deactivated -
+# which is exactly the case the old design did not cover.
+#
+# **The mechanism.** Each user record may carry `session_stamp`, a random token.
+# `login_user()` copies it into the cookie; `current_user()` refuses a cookie
+# whose copy differs. Changing the record's stamp therefore invalidates every
+# cookie minted before it, everywhere, at once - the cookie cannot be recalled,
+# so the record moves instead.
+#
+# ⚠ **ABSENT IS A VALID STAMP, and that is what makes the deploy silent.** A
+#   record with no `session_stamp` reads as "", and so does a cookie minted
+#   before this block. Nobody is signed out by deploying it; the first reset
+#   on an account is the first moment that account's old cookies die.
+#
+# **What bumps it:** a password set by its owner at /account (the person doing
+#   it is re-stamped in place and stays signed in), a password set by an
+#   administrator at /users/edit, tools/set_password.py, and the explicit
+#   "Sign out everywhere" button on /users/edit.
+# **What deliberately does NOT:** a USERNAME rename. The rename contract (§3
+#   *User*, `rename_user()`) promises a colleague signed in under the old name
+#   carries on, and nothing about a new login name says the old cookie leaked.
+#   Nor a role edit: permissions are already resolved per request, so a role
+#   change lands on the next click without killing anybody's session.
+SESSION_STAMP_FIELD = "session_stamp"
+SESSION_STAMP_KEY = "sv"       # on the cookie
+SESSION_SEEN_KEY = "t"         # on the cookie: last request, epoch seconds
+REMEMBER_KEY = "keep"          # on the cookie: True only when ticked at login
+
+
+def stamp_of(user) -> str:
+    return str((user or {}).get(SESSION_STAMP_FIELD) or "")
+
+
+def bump_session_stamp(user) -> None:
+    """Invalidate every session this user holds, on every device."""
+    user[SESSION_STAMP_FIELD] = secrets.token_hex(8)
+
+
+def restamp_own_session(user) -> None:
+    """After bumping YOUR OWN stamp: keep THIS session, lose the others."""
+    if session.get(SESSION_KEY) == user.get("id"):
+        session[SESSION_STAMP_KEY] = stamp_of(user)
+
+
+def _epoch() -> int:
+    return int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+
+
+def _window_seconds() -> int:
+    if session.get(REMEMBER_KEY):
+        return REMEMBER_DAYS * 86400
+    return SESSION_HOURS * 3600
+
+
+def _idle_expired() -> bool:
+    """
+    True when this cookie has been idle longer than its own window.
+
+    ⚠ Enforced HERE, server-side, not only by the cookie's Expires. The app's
+      `permanent_session_lifetime` is now 30 days because Flask uses that one
+      figure as the SIGNATURE max-age for every cookie - so without this check
+      an unticked cookie copied out of a browser would verify for 30 days.
+      A cookie with no `t` (minted before this block) is accepted once and
+      then carries one.
+    """
+    seen = session.get(SESSION_SEEN_KEY)
+    if seen is None:
+        return False
+    try:
+        return _epoch() - int(seen) > _window_seconds()
+    except (TypeError, ValueError):
+        return True
+
+
+def _touch_session() -> None:
+    """Slide the idle window. Called once per gated request by `_gate()`."""
+    session[SESSION_SEEN_KEY] = _epoch()
+
+
+class _SessionInterface(SecureCookieSessionInterface):
+    """
+    The stock signed-cookie session, with a per-cookie EXPIRES.
+
+    Flask gives every permanent session the one app-wide lifetime. An unticked
+    session still gets SESSION_HOURS in the browser, so it is gone from a
+    closed-and-reopened Chrome the next morning exactly as before; a ticked one
+    gets REMEMBER_DAYS. The server-side check is `_idle_expired()`.
+    """
+
+    def get_expiration_time(self, app, session):
+        if session.permanent and not session.get(REMEMBER_KEY):
+            return (datetime.datetime.now(datetime.timezone.utc)
+                    + datetime.timedelta(hours=SESSION_HOURS))
+        return super().get_expiration_time(app, session)
 
 
 # =============================================================================
@@ -2399,6 +2537,11 @@ def _gate():
             return redirect(url_for("auth.setup"))
         _log_refusal(None, endpoint, required, "no session")
         return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
+
+    # The idle window slides on every request a signed-in user actually makes
+    # (8 December 2026) - the same sliding 12 hours Flask's refresh-each-request
+    # gave before, now checked server-side by `current_user()`.
+    _touch_session()
 
     if off == OFF_APPROVALS:
         # The ladder is switched off in code. Refused BEFORE the permission is
@@ -2524,7 +2667,13 @@ def install(app) -> None:
     warning = secret_key_warning(source)
     if warning:
         print(warning, file=sys.stderr, flush=True)
-    app.permanent_session_lifetime = datetime.timedelta(hours=SESSION_HOURS)
+    # ⚠ 30 days, not 12 hours (8 December 2026). Flask uses this ONE figure as
+    #   the signature max-age of every cookie, so it must cover the longest
+    #   window ("Keep me signed in"). An unticked cookie still EXPIRES after
+    #   SESSION_HOURS (`_SessionInterface`) and is refused after SESSION_HOURS
+    #   idle server-side (`_idle_expired()`), so nothing about it got longer.
+    app.permanent_session_lifetime = datetime.timedelta(days=REMEMBER_DAYS)
+    app.session_interface = _SessionInterface()
 
     # The three session cookie flags, from the environment. Applied here because
     # this function already owns the session, and before `enforce()` closes the
@@ -2833,7 +2982,7 @@ def login():
             # off resetting a password that is not the problem.
             error = "That account has been deactivated. Ask an administrator."
         else:
-            login_user(user)
+            login_user(user, remember=request.form.get("remember") == "1")
             return redirect(nxt or url_for("dashboard.index"))
 
     err_html = f'<div class="auth-err">{_esc(error)}</div>' if error else ""
@@ -2849,6 +2998,13 @@ def login():
       <label for="password">Password</label>
       <input id="password" name="password" type="password"
              autocomplete="current-password" required/>
+      <label class="auth-keep" for="remember"
+             style="display:flex;gap:.5rem;align-items:flex-start;margin:.9rem 0 1.1rem;font-weight:400;font-size:.85rem;line-height:1.35;text-transform:none;letter-spacing:normal;color:#374151;">
+        <input id="remember" name="remember" type="checkbox" value="1"
+               style="width:auto;margin:.15rem 0 0;"{' checked' if request.method == 'POST' and request.form.get('remember') == '1' else ''}/>
+        <span>Keep me signed in on this device for {REMEMBER_DAYS} days.
+          <span style="color:#6b7280;">Leave unticked on a shared office computer.</span></span>
+      </label>
       <button class="auth-btn" type="submit">Sign in</button>
     </form>"""
 
@@ -2921,7 +3077,12 @@ def account():
             msg, kind = "The two new passwords do not match.", "alert-error"
         else:
             user["password_hash"] = generate_password_hash(new)
-            msg, kind = "Your password has been changed.", "alert-success"
+            # Every other device is signed out; this one is re-stamped and
+            # carries on (8 Dec 2026, SESSION STAMP).
+            bump_session_stamp(user)
+            restamp_own_session(user)
+            msg, kind = ("Your password has been changed. Any other device "
+                         "signed in as you has been signed out.", "alert-success")
 
     perms = sorted(permissions_of(user))
     perm_rows = "".join(
@@ -3485,6 +3646,15 @@ def edit_user(id):
                 error = msg
             else:
                 note = f'<div class="alert alert-success">{_esc(msg)}</div>'
+    elif action == "signout_all":
+        # 8 Dec 2026 (SESSION STAMP). Reachable by whoever may set this
+        # person's password - `_administer_refusal()` above already ran -
+        # because a reset does the same thing and more.
+        bump_session_stamp(user)
+        restamp_own_session(user)
+        return redirect(url_for(
+            "auth.list_users", type="success",
+            msg=f"{user['username']} has been signed out on every device."))
     elif request.method == "POST":
         display = (request.form.get("display_name") or "").strip()
         role_ids = [r for r in request.form.getlist("role_ids") if r in roles()]
@@ -3514,11 +3684,16 @@ def edit_user(id):
                 rename_user(user, posted_username, actor)
             user["display_name"] = display or user["username"]
             user["role_ids"] = role_ids
+            done = f"User {user['username']} updated."
             if pw:
                 user["password_hash"] = generate_password_hash(pw)
-            return redirect(url_for("auth.list_users",
-                                    msg=f"User {user['username']} updated.",
-                                    type="success"))
+                # 8 Dec 2026: a reset password signs out every device that
+                # signed in with the old one (SESSION STAMP). Resetting your
+                # OWN here keeps this session, as /account does.
+                bump_session_stamp(user)
+                restamp_own_session(user)
+                done += " Every device signed in with the old password has been signed out."
+            return redirect(url_for("auth.list_users", msg=done, type="success"))
 
     err = f'<div class="alert alert-error">{_esc(error)}</div>' if error else ""
     # Both of these are Owner-only and both are drawn from the SAME predicate
@@ -3548,6 +3723,14 @@ def edit_user(id):
           <a href="{url_for('auth.list_users')}" style="margin-left:.6rem;">Cancel</a>
         </p>
       </form>
+      <form method="post" style="margin:1.2rem 0 0;padding-top:1rem;border-top:1px solid var(--border);">
+        <input type="hidden" name="action" value="signout_all"/>
+        <p style="font-size:.85rem;margin:0 0 .5rem;">Signed in somewhere you
+          did not expect &mdash; an old phone, a colleague who has left? This
+          ends every session this login holds, on every device. The password
+          is not changed.</p>
+        <button class="btn btn-ghost" type="submit">Sign out everywhere</button>
+      </form>
       {history_block}
     </div>"""
     return _shell("Edit user", body)
@@ -3562,7 +3745,7 @@ def _username_field(user) -> str:
                autocapitalize="off" autocorrect="off" spellcheck="false"
                autocomplete="off"/>
         <p style="font-size:.78rem;color:#6b7280;margin:.3rem 0 0;">
-          A company address ending in {_esc(COMPANY_DOMAIN)}, stored in lower
+          A company address ending in {_esc(" or ".join(COMPANY_DOMAINS))}, stored in lower
           case. It takes effect immediately and changes nothing else &mdash;
           the password, the roles and every record naming this person are
           untouched. A login somebody else has used before cannot be taken.

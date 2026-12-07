@@ -230,7 +230,7 @@ def test_the_previous_logins_list_follows_a_later_rename_of_the_actor(
 
 @pytest.mark.parametrize("bad", [
     "accounts@gmail.com",
-    "accounts@samruddhifire.in",
+    "accounts@samruddhifire.com",   # 8 Dec 2026: .in is now allowed (COMPANY_DOMAINS)
     "accounts@samruddhifirepvtltd.com",
     "accounts",
     DOMAIN,

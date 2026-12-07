@@ -105,6 +105,9 @@ def main(argv=None) -> int:
         return 3
 
     user["password_hash"] = new_hash
+    # 8 Dec 2026: every session minted with the old password stops working
+    # (auth.py SESSION STAMP). Same rule as a reset at /users/edit.
+    auth.bump_session_stamp(user)
     _db.sync(STORE)
 
     print(f"  password set for {user['username']} (id {user['id']})")

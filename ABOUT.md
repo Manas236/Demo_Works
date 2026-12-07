@@ -4992,6 +4992,20 @@ silence as the project having gone.
   reference to an actor is a uid, so an Owner renaming themselves stays
   signed in and a colleague signed in under the old name carries on.
   `tests/test_username_rename.py`.
+- `session_stamp` — **optional**, added 8 December 2026 (CLIENT_CHANGES.md §0
+  block of 8 Dec 2026). A random token copied into the cookie at sign-in
+  (`"sv"`); `current_user()` refuses a cookie whose copy differs. **Absent
+  reads as `""`, and so does a cookie minted before it existed**, so deploying
+  it signed nobody out. Bumped by `auth.bump_session_stamp()` at exactly four
+  places: a password changed at `/account` (that device is re-stamped and stays
+  in), a password set at `/users/edit/<id>`, `tools/set_password.py`, and the
+  **Sign out everywhere** button on `/users/edit/<id>`. ⚠ **A username rename
+  and a role edit do NOT bump it** — the rename contract below promises a
+  colleague signed in under the old name carries on, and roles are already
+  resolved per request. Why it exists: before it, a password RESET left every
+  old cookie working for up to `SESSION_HOURS`, because the cookie names an id
+  and the id still resolved; only deactivation was immediate.
+  `tests/test_session_stamp.py`.
 - `password_hash` — `werkzeug.security.generate_password_hash`. Werkzeug was
   already a pinned dependency (`requirements.txt`, `Werkzeug==3.1.7`), so this
   added none.
@@ -14865,13 +14879,13 @@ Thirteen routes. The architecture is §2g; this is what each page does.
 
 | Route | Methods | Permission | What it does |
 |---|---|---|---|
-| `/login` | GET, POST | **PUBLIC** | Standalone, no nav. One message for a bad password *and* an unknown user — telling a stranger which half was wrong tells them which half to keep guessing. A **deactivated** account is told so plainly, which is the opposite call: they have already proved they hold the password, and "wrong password" would send an honest user off resetting one that was never the problem. `next=` is filtered by `_safe_next()` so the form cannot become an open redirect. |
+| `/login` | GET, POST | **PUBLIC** | Standalone, no nav. **Keep me signed in** (8 December 2026): an opt-in box, unticked by default because the office PCs are shared. Unticked, the session is the sliding `SESSION_HOURS` (12 h) it always was; ticked, a sliding `REMEMBER_DAYS` (30 days). ⚠ `app.permanent_session_lifetime` is therefore **30 days** — Flask uses that one figure as every cookie's signature max-age — and the 12-hour limit on an unticked session is enforced **server-side** by `_idle_expired()` (the cookie's `"t"`, slid once per gated request by `_touch_session()`), with `_SessionInterface` setting the browser's Expires per cookie. One message for a bad password *and* an unknown user — telling a stranger which half was wrong tells them which half to keep guessing. A **deactivated** account is told so plainly, which is the opposite call: they have already proved they hold the password, and "wrong password" would send an honest user off resetting one that was never the problem. `next=` is filtered by `_safe_next()` so the form cannot become an open redirect. |
 | `/logout` | GET, POST | any user | **GET confirms, POST destroys** — the delete-route convention from `9d060ee`. A GET that ends a session is issued by link prefetchers, crawlers and mail scanners unfurling a pasted URL, every one of which would log somebody out mid-form. |
 | `/setup` | GET, POST | **PUBLIC, conditionally** | The first Owner, in a browser. Renders **only while `users` is empty** and redirects the moment one exists, so the public window closes by itself rather than depending on somebody remembering to close it. With no users at all, `_gate()` sends *every* request here — a fresh install must not be a locked door. |
 | `/account` | GET, POST | any user | Own details, own roles, own permission list, and the only place a user changes their own password. Also uploads or removes the user's own profile photo (`action=photo_upload` / `photo_remove`, 26 Sep 2026). |
 | `/users` | GET | `admin.users` | The register. Deactivated accounts stay listed, greyed. **A row whose account holds more than the reader draws no Edit / Deactivate / Reactivate link at all** (22 September 2026) — the row stays, the invitation goes. The **Roles** button beside *+ New user* is drawn through `can_reach()`, so a Director does not see it. |
 | `/users/create` | GET, POST | `admin.users` | Endpoint pinned to `auth.create_user`; the view is `create_user_route` because `create_user` is the record helper. **The role picker offers only the roles the creator may actually grant** (22 September 2026) — a Director sees no Owner box. |
-| `/users/edit/<id>` | GET, POST | `admin.users` **+ `_may_administer()`** | **The USERNAME (Owner only, 27 September 2026)**, display name, roles, and **the manual password reset** — one Owner setting another's password, which is why two Owners is now the operational requirement (§7 gap 21, closed). The break-glass equivalent for when nobody can sign in at all is [tools/set_password.py](tools/set_password.py). ⚠ **`admin.users` is not enough on its own here.** The account being edited must hold nothing the editor does not — otherwise the password field is a way to *become* it. §7 gap 26. **Profile photo (26 Sep 2026): Owner only**, `action=photo_upload` / `photo_remove`; refused on POST for everyone else, not merely hidden. |
+| `/users/edit/<id>` | GET, POST | `admin.users` **+ `_may_administer()`** | **Sign out everywhere** (8 December 2026, `action=signout_all`): bumps `session_stamp`, password untouched; a new password set here does the same. A username may end in either of `auth.COMPANY_DOMAINS` (`@samruddhifirepvtltd.in`, and from 8 December 2026 `@samruddhifire.in`). **The USERNAME (Owner only, 27 September 2026)**, display name, roles, and **the manual password reset** — one Owner setting another's password, which is why two Owners is now the operational requirement (§7 gap 21, closed). The break-glass equivalent for when nobody can sign in at all is [tools/set_password.py](tools/set_password.py). ⚠ **`admin.users` is not enough on its own here.** The account being edited must hold nothing the editor does not — otherwise the password field is a way to *become* it. §7 gap 26. **Profile photo (26 Sep 2026): Owner only**, `action=photo_upload` / `photo_remove`; refused on POST for everyone else, not merely hidden. |
 | `/users/deactivate/<id>` | GET, POST | `admin.users` **+ `_may_administer()`** | GET confirms, POST acts. **There is no delete route** — §3, User. The extra guard is what stops an Admin switching spare Owners off one at a time until only the one they can reset is left. |
 | `/users/activate/<id>` | GET, POST | `admin.users` **+ `_may_administer()`** | The reverse, and it needs the guard for the mirror reason: a dormant Owner account is a live one after one POST, and whoever held it may still know its password. |
 | `/access/` | GET | `admin.users` | **Staff access** (29 October 2026, §0 fifty-sixth block). Every login that is not an Owner, not a Director and not the viewer, with its roles and the size of its own ALLOW / BLOCK lists. Reached from the Staff access button on `/users`. |
