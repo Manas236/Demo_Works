@@ -367,3 +367,11 @@ def test_no_draft_kind_lacks_a_brief_or_a_prefill():
     for kind in D.KINDS:
         assert D.doc_brief(kind).strip()
         assert D.imported_of(kind, {}, "")["kind"] == kind
+
+
+def test_anthropic_body_sends_no_temperature():
+    """Current Claude models answer HTTP 400 to a temperature (prod, 9 Dec 2026)."""
+    from ai import providers as PV
+    body = PV._anthropic_body("sys", [{"role": "user", "text": "hi"}], None, "claude-haiku-5-5")
+    assert "temperature" not in body
+    assert body["model"] == "claude-haiku-5-5" and body["max_tokens"]

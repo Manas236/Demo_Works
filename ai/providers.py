@@ -176,7 +176,9 @@ def _anthropic_body(system, messages, tools, model):
             msgs.append({"role": "user", "content": [{
                 "type": "tool_result", "tool_use_id": m["id"],
                 "content": json.dumps(m["result"], ensure_ascii=False, default=str)}]})
-    body = {"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "temperature": 0.1,
+    # No "temperature": current Claude models refuse it with HTTP 400
+    # ("`temperature` is deprecated for this model"), seen on prod 9 Dec 2026.
+    body = {"model": model, "max_tokens": MAX_OUTPUT_TOKENS,
             "system": system, "messages": msgs}
     if tools:
         body["tools"] = [{"name": t["name"], "description": t["description"],
