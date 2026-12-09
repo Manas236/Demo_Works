@@ -1802,7 +1802,7 @@ def project_panel_html(project_id: str) -> str:
     wos = sorted((w for w in _wos().values()
                   if _project_of(w) == str(project_id or "")
                   and project_id),
-                 key=lambda w: (str(w.get("date") or ""), str(w.get("ref") or "")),
+                 key=lambda w: (str(w.get("date") or ""), DN.ref_sort_key(w.get("ref"))),
                  reverse=True)
     if not wos:
         return ""
@@ -1864,7 +1864,7 @@ def list_wos():
     """
     wos = sorted(_wos().items(),
                  key=lambda kv: (str(kv[1].get("date") or ""),
-                                 str(kv[1].get("ref") or "")), reverse=True)
+                                 DN.ref_sort_key(kv[1].get("ref"))), reverse=True)
     rows = ""
     for wid, w in wos:
         n = sum(1 for l in w.get("lines") or [] if not is_header(l))

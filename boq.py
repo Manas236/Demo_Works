@@ -5352,6 +5352,13 @@ function lineBody(i, L) {
     +      ' and no quantity or rate">'
     +       '<input type="checkbox" id="hdr' + i + '"' + (L.is_header ? ' checked' : '')
     +        ' onchange="setHeader(' + i + ',this.checked)"/>Specification header</label>'
+    /* Styled on the element (8 Dec 2026): BOQ_STYLES is shared with pages
+       that are golden-pinned and never draw this button. */
+    +     '<button type="button" class="btn-ins" onclick="insertBelow(' + i + ')"'
+    +      ' style="font-size:.75rem;font-weight:700;color:#1e3a8a;background:#eff6ff;'
+    +      'border:1px solid #bfdbfe;border-radius:6px;padding:.3rem .6rem;'
+    +      'cursor:pointer;margin-right:.4rem;"'
+    +      ' title="Add a new line directly under this one">+ Line below</button>'
     +     '<button type="button" class="btn-del" onclick="delLine(' + i + ')">Remove</button>'
     +   '</span>'
     + '</div>';
@@ -5621,13 +5628,13 @@ function collapseAll() { setAllOpen(false); }
    which sits above the list — put the control they were using off screen after
    every single click. The rows flash instead. Everything from index `from`
    onwards is new, because both paths append. */
-function flashLines(from) {
+function flashLines(from, to) {
   var host = el('line-editor'), first = null;
   if (!host || !host.querySelectorAll) return null;
   var cards = host.querySelectorAll('.line-card');
   for (var c = 0; c < cards.length; c++) {
     var n = parseInt(cards[c].getAttribute('data-line'), 10);
-    if (isNaN(n) || n < from) continue;
+    if (isNaN(n) || n < from || (to != null && n > to)) continue;
     if (!first) first = cards[c];
     /* Re-adding the class to a card already mid-flash does nothing until the
        animation is torn down and reflowed. */
@@ -6451,6 +6458,46 @@ function addLine() {
 function delLine(i) {
   MODEL.lines.splice(i, 1);
   renderLines();
+}
+
+/* ── A line directly UNDER this one (8 December 2026, CLIENT_CHANGES.md §0
+   ninety-fifth block) ──────────────────────────────────────────────────────
+   The client's sheet lists an Air Release Valve and leaves out the Ball Valve
+   that is fitted under it; their operator adds it right below, not at the end
+   of the section. `addLine()` can only append.
+
+   The new line is a CHILD of the line it was asked from - `parent_item_no`
+   is that line's item number and its own is the next free letter
+   (`nextChildNo()`: 10 -> 10.a, then 10.b), which is exactly what typing the
+   "Under item" box by hand gives. Asked from a line that is ITSELF a child,
+   it is that line's next sibling (10.a -> 10.b, never 10.a.a). It goes after
+   the line and after any children already under it, so a second insert
+   lands below the first.
+
+   ⚠ Order is the array's: `line_items` is saved in MODEL.lines order and
+     printed in it. Nothing here renumbers an existing line - the client's own
+     numbers on an imported sheet stay as they came. */
+function insertBelow(i) {
+  var A = MODEL.lines[i];
+  if (!A) return;
+  var L = blankLine(A.section);
+  var own = trimmed(A.item_no), p = trimmed(A.parent_item_no);
+  var anchor = p || own;
+  if (anchor) {
+    L.parent_item_no = anchor;
+    L.item_no = nextChildNo(anchor, A.section, -1);
+  }
+  var at = i + 1;
+  if (!p && own) {
+    var kids = kidsOf(i);
+    for (var k = 0; k < kids.length; k++) if (kids[k] >= at) at = kids[k] + 1;
+  }
+  MODEL.lines.splice(at, 0, L);
+  var S = secByCode(L.section);
+  if (S) S._open = true;
+  renderLines();
+  var card = flashLines(at, at);
+  if (card && card.scrollIntoView) card.scrollIntoView({block: 'nearest'});
 }
 
 /* The editor's own bookkeeping — `_spec`, `_variant`, `_auto`, `_open` — is UI

@@ -344,7 +344,7 @@ def challans_of_boq(boq_id: str) -> list:
     rows = [(cid, dc) for cid, dc in (STORE.get("delivery_challans") or {}).items()
             if dc.get("boq_id") == boq_id]
     rows.sort(key=lambda kv: (str(kv[1].get("date") or ""),
-                              str(kv[1].get("ref") or "")), reverse=True)
+                              DN.ref_sort_key(kv[1].get("ref"))), reverse=True)
     return rows
 
 
@@ -589,14 +589,83 @@ def project_link_from(form) -> tuple:
     return EX.project_link_from(form)
 
 
-def parse_extras(form, with_ref: bool = False, allowed_refs=None) -> tuple:
+def parse_extras(form, with_ref: bool = False, allowed_refs=None,
+                 boq: dict = None) -> tuple:
     """`(rows, error)` — the extra items, by `extraitems.parse_extras()`.
 
     `with_ref` (17 Nov 2026): a challan raised from a purchase order carries
     each row's order line (`po_key`) through an edit; `allowed_refs` is that
-    order's own keys."""
+    order's own keys.
+
+    `boq` (8 Dec 2026, §0 ninety-fifth block): a BOQ challan's extras may name
+    the BOQ line they print under (`after_line_id`), checked against THAT
+    schedule's lines."""
+    allowed_after = ({lid for lid, _ in anchor_options(boq)}
+                     if boq is not None else None)
     return EX.parse_extras(form, with_ref=with_ref, allowed_refs=allowed_refs,
-                           two_qty=True)
+                           two_qty=True, allowed_after=allowed_after)
+
+
+# =============================================================================
+# AN EXTRA ITEM PRINTED UNDER A BOQ LINE (8 December 2026, CLIENT_CHANGES.md
+# §0 ninety-fifth block)
+# =============================================================================
+#
+# The client's schedule lists an Air Release Valve and leaves out the Ball
+# Valve fitted under it. On their own paper the ball valve is written directly
+# below the valve it belongs to; this module used to print every extra after
+# the last BOQ line.
+#
+# ⚠ **The anchor is a line_id, never an item number** — item_no is a display
+#   label and is not unique (ABOUT.md §3). Stored as `after_line_id` on the
+#   extra row; absent means "at the end", which is every challan saved before
+#   this block, so they print exactly as they did.
+# ⚠ **An anchor whose line is not on THIS challan** (unticked on this load)
+#   prints at the end, and keeps its anchor - tick the line again and the
+#   extra goes back under it. Nothing is refused for it.
+# ⚠ **An extra is still an extra**: never on an RA bill, never a BOQ line,
+#   whatever it sits under.
+
+def anchor_options(boq: dict) -> list:
+    """`[(line_id, label)]` — every priced BOQ line, in schedule order."""
+    out = []
+    for r in (boq or {}).get("line_items") or []:
+        if not isinstance(r, dict) or r.get("is_header"):
+            continue
+        lid = BQ._line_id(r.get("line_id"))
+        if not lid:
+            continue
+        desc = " ".join(str(r.get("description") or "").split())
+        label = (str(r.get("item_no") or "").strip() + "  " + desc).strip()
+        out.append((lid, label[:70] + ("…" if len(label) > 70 else "")))
+    return out
+
+
+def _anchor_boq(boq, dc, from_po: bool = False, standalone: bool = False):
+    """The schedule a challan's extras may be placed under, else None."""
+    if standalone or from_po or not boq or (dc or {}).get("source_po_id"):
+        return None
+    return boq
+
+
+def place_extras(boq_items: list, extras: list) -> list:
+    """BOQ lines in schedule order, each anchored extra directly under its
+    line, every other extra after the last line."""
+    present = {BQ._line_id(r.get("line_id")) for r in boq_items
+               if isinstance(r, dict) and not r.get("is_header")}
+    under, tail = {}, []
+    for x in extras:
+        a = x.get("after_line_id") if isinstance(x, dict) else None
+        if a and a in present:
+            under.setdefault(a, []).append(x)
+        else:
+            tail.append(x)
+    out = []
+    for r in boq_items:
+        out.append(r)
+        if isinstance(r, dict) and not r.get("is_header"):
+            out.extend(under.pop(BQ._line_id(r.get("line_id")), []))
+    return out + tail
 
 
 def _extra_row_html(desc="", qty="", unit="", pick="", spec=None) -> str:
@@ -605,14 +674,30 @@ def _extra_row_html(desc="", qty="", unit="", pick="", spec=None) -> str:
 
 
 def _extras_section_html(stored: list = None, posted=None,
-                         with_ref: bool = False, finder: bool = True) -> str:
+                         with_ref: bool = False, finder: bool = True,
+                         boq: dict = None) -> str:
     """The *Extra items* section — `extraitems.extras_section_html()`.
 
     `finder` False when the page's BOQ grid already loads the type-to-search
-    component (1 Dec 2026), so it loads once."""
-    return EX.extras_section_html(stored, posted, fmt_qty=BQ._fmt_qty,
-                                  with_ref=with_ref, two_qty=True,
-                                  finder=finder)
+    component (1 Dec 2026), so it loads once. `boq` (8 Dec 2026) adds each
+    row's *Print under* choice over that schedule's lines."""
+    if boq is None:
+        return EX.extras_section_html(stored, posted, fmt_qty=BQ._fmt_qty,
+                                      with_ref=with_ref, two_qty=True,
+                                      finder=finder)
+    return EX.extras_section_html(
+        stored, posted, fmt_qty=BQ._fmt_qty, with_ref=with_ref, two_qty=True,
+        finder=finder, anchors=anchor_options(boq), intro_html=DC_ANCHOR_INTRO)
+
+
+DC_ANCHOR_INTRO = """
+        Anything going out that is not a BOQ line. Type it, or pick it from the
+        specification library. <b>Description and a quantity above 0 are
+        required.</b> Choose <b>Print under</b> to put an item directly below
+        the BOQ line it belongs to (a ball valve under its air release valve);
+        otherwise it prints after the BOQ lines. Extra items are never billed
+        on an RA bill.
+      """
 
 
 # =============================================================================
@@ -869,14 +954,16 @@ def _posted_qty(posted: list) -> dict:
 
 def _with_extras(boq_items, boq_err: str, extras: list) -> tuple:
     """
-    BOQ lines first, then the extras — the order they print in. Ticking no BOQ
+    BOQ lines first, then the extras — the order they print in (an extra with
+    a *Print under* line directly below that line, 8 Dec 2026). Ticking no BOQ
     line is allowed when there is an extra item: the challan still has a line.
     """
     if boq_err == EMPTY_PICK_MSG and extras:
         return list(extras), ""
     if boq_err:
         return [], boq_err
-    return list(boq_items or []) + list(extras), ""
+    # 8 Dec 2026: an extra with a "Print under" line sits directly below it.
+    return place_extras(list(boq_items or []), list(extras)), ""
 
 
 def _validate(form) -> tuple:
@@ -1147,7 +1234,10 @@ def _entry_form(boq: dict, data: dict, error: str = "",
         # an edit (17 Nov 2026); every other challan renders as it always did.
         with_ref=bool((dc or {}).get("source_po_id")),
         # The BOQ grid loads itemfind.assets() itself (1 Dec 2026).
-        finder=not (not lines_locked and not from_po and not standalone))
+        finder=not (not lines_locked and not from_po and not standalone),
+        # "Print under" (8 Dec 2026, §0 ninety-fifth block): a BOQ challan
+        # only. A challan raised from an order keeps its order's line layout.
+        boq=_anchor_boq(boq, dc, from_po, standalone))
     if standalone:
         intro_html = ("<b>No BOQ</b> &middot; a standalone challan. Its lines are "
                       "the items below; it is never billed on an RA bill.")
@@ -1512,7 +1602,7 @@ def list_dcs():
     """The register — shaped like the BOQ, RA and draft-PO registers."""
     dcs = sorted((STORE.get("delivery_challans") or {}).items(),
                  key=lambda kv: (str(kv[1].get("date") or ""),
-                                 str(kv[1].get("ref") or "")), reverse=True)
+                                 DN.ref_sort_key(kv[1].get("ref"))), reverse=True)
     # Ruling C (4 Oct 2026) — the one walk `dcbill.billed_by()` also reads,
     # taken once for the whole register. A challan nobody billed renders the
     # row it always rendered, byte for byte: this register is page-golden
@@ -1677,7 +1767,7 @@ def create_dc(imported: dict = None):
         return _entry_form(boq, data)
 
     data, error = _validate(request.form)
-    extras, x_error = parse_extras(request.form)
+    extras, x_error = parse_extras(request.form, boq=boq)
     items, line_error = ([], "") if error else _with_extras(
         *picked_lines(data["dc_json"], boq), extras)
     error = error or x_error or line_error
@@ -1825,7 +1915,7 @@ def _po_chooser():
     """`/dc/create?frompo=1` — the purchase orders a challan can be raised from."""
     rows = ""
     pos = sorted((STORE.get("purchases") or {}).items(),
-                 key=lambda kv: str(kv[1].get("ref") or ""), reverse=True)
+                 key=lambda kv: DN.ref_sort_key(kv[1].get("ref")), reverse=True)
     for pid, po in pos:
         if DCPO.is_withdrawn_po(po):
             continue
@@ -2179,8 +2269,9 @@ def edit_dc(id: str, imported: dict = None):
                | {str(r.get("po_key")) for r in stored_extras if r.get("po_key")}
                if dc.get("source_po_id") else None)
     extras, x_error = (parse_extras(request.form, with_ref=po_keys is not None,
-                                    allowed_refs=po_keys) if read_extras
-                       else (stored_extras, ""))
+                                    allowed_refs=po_keys,
+                                    boq=_anchor_boq(boq, dc, standalone=standalone))
+                       if read_extras else (stored_extras, ""))
     error = error or x_error
     link = {}
     if standalone and not error:
@@ -2191,7 +2282,7 @@ def edit_dc(id: str, imported: dict = None):
         elif data["dc_json"]:
             items, error = _with_extras(*picked_lines(data["dc_json"], boq), extras)
         elif read_extras:
-            items = stored_boq + list(extras)
+            items = place_extras(stored_boq, list(extras))
         if items is not None and not items:
             error = ("A challan with nothing on it is not a document — tick a "
                      "BOQ line or add an extra item.")

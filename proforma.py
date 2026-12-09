@@ -936,7 +936,7 @@ def _page(html: str) -> str:
 def list_proformas():
     """Register of every proforma invoice raised, newest number first."""
     proformas = STORE["proformas"]
-    rows = sorted(proformas.items(), key=lambda kv: kv[1].get("ref", ""), reverse=True)
+    rows = sorted(proformas.items(), key=lambda kv: DN.ref_sort_key(kv[1].get("ref")), reverse=True)
 
     dash_url = url_for("dashboard.index")
     qtn_url  = url_for("quotation.list_quotations")

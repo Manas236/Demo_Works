@@ -2286,7 +2286,7 @@ def list_purchases():
     purchases = STORE["purchases"]
 
     status_f = (request.args.get("status") or "").strip()
-    rows = sorted(purchases.items(), key=lambda kv: kv[1].get("ref", ""), reverse=True)
+    rows = sorted(purchases.items(), key=lambda kv: DN.ref_sort_key(kv[1].get("ref")), reverse=True)
     if status_f:
         rows = [(k, v) for k, v in rows
                 if (v.get("status") or DEFAULT_STATUS) == status_f]
@@ -2816,7 +2816,7 @@ def create_purchase(imported: dict = None):
 
     q_opts = '<option value="">&#8212; none / stock purchase &#8212;</option>'
     for qid_, q_ in sorted(STORE["quotations"].items(),
-                           key=lambda kv: kv[1].get("ref", ""), reverse=True):
+                           key=lambda kv: DN.ref_sort_key(kv[1].get("ref")), reverse=True):
         sel = " selected" if qid_ == v_qid else ""
         q_opts += (f'<option value="{P.esc(qid_)}"{sel}>{P.esc(q_.get("ref"))} '
                    f'&middot; {P.esc(q_.get("account_name") or "unnamed")}</option>')
@@ -5232,7 +5232,7 @@ def _edit_form_page(po: dict, id: str, *, error: str = "", may_number: bool,
 
     q_opts = '<option value="">&#8212; none / stock purchase &#8212;</option>'
     for qid_, q_ in sorted(STORE["quotations"].items(),
-                           key=lambda kv: kv[1].get("ref", ""), reverse=True):
+                           key=lambda kv: DN.ref_sort_key(kv[1].get("ref")), reverse=True):
         sel = " selected" if qid_ == v_qid else ""
         q_opts += (f'<option value="{P.esc(qid_)}"{sel}>{P.esc(q_.get("ref"))} '
                    f'&middot; {P.esc(q_.get("account_name") or "unnamed")}</option>')

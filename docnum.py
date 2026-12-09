@@ -205,6 +205,35 @@ def ordinal_of(raw) -> int:
     return int(tail) if tail.isdigit() else 0
 
 
+def ref_sort_key(raw) -> tuple:
+    """
+    How a REGISTER orders document numbers: by the fixed part, then by the
+    number in the tail AS A NUMBER (8 December 2026, CLIENT_CHANGES.md §0
+    ninety-fifth block).
+
+    Every register used to sort the raw string. That was right while every
+    number was minted zero-padded (`SF/DC/0009` < `SF/DC/0010`), and wrong the
+    day numbers became free-format and editable (17 Nov 2026, §0 seventy-
+    seventh block): the client's challan series is BARE INTEGERS, and as text
+    "9" sorts above "10". Newest-first, challan 9 then stood above challan 10
+    - the client's "10 went down and 9 went up".
+
+    `(head, n, text)`: `SF/DC/0010` → `("SF/DC/", 10, …)` · `54` → `("", 54, …)`
+    · a number with no digit tail → `(text, -1, text)`, so it never raises and
+    sorts below every numbered one in its head. The full text is the last
+    tie-break, so `0009` and `9` keep a stable order.
+
+    ⚠ NOT for the BOQ register: a revision `…/0019/1` has its revision suffix
+      as its tail. The BOQ series is never free-format, and its string sort is
+      already right.
+    """
+    text = str(raw or "").strip()
+    head, tail = split_ref(text)
+    if tail.isdigit():
+        return (head, int(tail), text)
+    return (text, -1, text)
+
+
 def root_ordinal_of(raw) -> int:
     """
     The ordinal right AFTER the financial-year segment — `SF/BOQ/26-27/0019`

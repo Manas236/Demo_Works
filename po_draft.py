@@ -1339,7 +1339,7 @@ LIST_FIT_STYLES = """
 def list_pos():
     """The register — shaped like the BOQ and RA registers, not a new layout."""
     pos = sorted((STORE.get("purchase_orders") or {}).items(),
-                 key=lambda kv: str(kv[1].get("ref") or ""), reverse=True)
+                 key=lambda kv: DN.ref_sort_key(kv[1].get("ref")), reverse=True)
     rows = ""
     for pid, po in pos:
         n = sum(1 for r in po.get("items", []) if not r.get("is_header"))

@@ -98,7 +98,7 @@ def parse_extras(form, *, desc_max: int = EXTRA_DESC_MAX,
                  with_ref: bool = False, allowed_refs=None,
                  what_msg: str = "Say what is going out.",
                  cap_msg: str = "Raise more than one challan.",
-                 two_qty: bool = False) -> tuple:
+                 two_qty: bool = False, allowed_after=None) -> tuple:
     """
     `(rows, error)` — the extra items typed or picked on the form.
 
@@ -125,6 +125,11 @@ def parse_extras(form, *, desc_max: int = EXTRA_DESC_MAX,
     # (`po_key`) through an edit. Kept only when it is in `allowed_refs`, so a
     # crafted POST cannot point a row at another order's line.
     refs = form.getlist("xi_ref") if with_ref else []
+    # `allowed_after` not None (8 Dec 2026, CLIENT_CHANGES.md §0 ninety-fifth
+    # block): one `xi_after` per row - the BOQ line this extra prints UNDER.
+    # Kept only when it names a line in that set, so a crafted POST cannot
+    # anchor a row to another schedule's line.
+    afters = form.getlist("xi_after") if allowed_after is not None else []
     # The challan's two columns (17 Nov 2026, §0 eighty-second block,
     # `dcqty.py`): `xi_qty_mtr` / `xi_qty_nos` per row. A POST carrying only
     # `xi_qty` (an older page) is placed by the row's unit.
@@ -195,6 +200,10 @@ def parse_extras(form, *, desc_max: int = EXTRA_DESC_MAX,
             if ref and ref in (allowed_refs or ()):
                 row["po_key"] = ref
                 row["source"] = "po"
+        if allowed_after is not None:
+            after = _at(afters, n)
+            if after and after in allowed_after:
+                row["after_line_id"] = after
         out.append(row)
     if len(out) > MAX_EXTRA_ROWS:
         return [], (f"{len(out)} extra items; the limit is {MAX_EXTRA_ROWS}. "
@@ -243,7 +252,8 @@ def _qty_boxes(qty, two) -> str:
 def extra_row_html(desc="", qty="", unit="", pick="", spec=None, *,
                    pfx: str = "dc", desc_max: int = EXTRA_DESC_MAX,
                    make=None, make_max: int = 60, pcs=None,
-                   image_row: dict = None, ref=None, two=None) -> str:
+                   image_row: dict = None, ref=None, two=None,
+                   after: str = "", anchors: list = None) -> str:
     """
     One extra-item row. Styled on the element: the sheets are pinned.
 
@@ -257,14 +267,27 @@ def extra_row_html(desc="", qty="", unit="", pick="", spec=None, *,
     # when None, so a row without one is byte-for-byte what it was.
     ref_box = ("" if ref is None else
                f'<input type="hidden" name="xi_ref" value="{P.esc(ref)}"/>')
+    # `anchors` not None (8 Dec 2026): "Print under" - which BOQ line this
+    # extra sits below on the challan. "" when None, so a page without
+    # anchors is byte-for-byte what it was.
+    after_col, after_box = "", ""
+    if anchors is not None:
+        after_col = " minmax(150px,1.3fr)"
+        sel = str(after or "")
+        choices = "".join(
+            f'<option value="{P.esc(lid)}"{" selected" if lid == sel else ""}>'
+            f'{P.esc(label)}</option>' for lid, label in anchors)
+        after_box = (f'\n          <select name="xi_after" aria-label="Print under" '
+                     f'title="Which BOQ line this item prints under">'
+                     f'<option value="">Print at the end</option>{choices}</select>')
     if make is None and pcs is None and image_row is None:
         return f"""
-        <div class="line-row" style="display:grid;grid-template-columns:minmax(220px,2fr) minmax(200px,2fr) 110px {'90px 90px' if two is not None else '90px'} 34px;gap:.5rem;align-items:center;margin-bottom:.45rem;">{ref_box}
+        <div class="line-row" style="display:grid;grid-template-columns:minmax(220px,2fr) minmax(200px,2fr) 110px {'90px 90px' if two is not None else '90px'}{after_col} 34px;gap:.5rem;align-items:center;margin-bottom:.45rem;">{ref_box}
           <select name="line_product_id" onchange="{pfx}Pick(this)" aria-label="Specification library"{IF.ATTR}>{opts}</select>
           <input type="text" name="xi_desc" value="{P.esc(desc)}" maxlength="{desc_max}"
                  placeholder="Description (required)" aria-label="Description"/>
           {UN.select_html("xi_unit", unit, blank="Unit")}
-          {_qty_boxes(qty, two)}
+          {_qty_boxes(qty, two)}{after_box}
           <button type="button" class="btn-remove-line" title="Remove this item"
                   onclick="this.closest('.line-row').remove();">&#215;</button>
         </div>"""
@@ -311,7 +334,8 @@ def extras_section_html(stored: list = None, posted=None, *,
                         with_make: bool = False, make_max: int = 60,
                         with_pcs: bool = False, with_image: bool = False,
                         fmt_qty=None, with_ref: bool = False,
-                        two_qty: bool = False, finder: bool = True) -> str:
+                        two_qty: bool = False, finder: bool = True,
+                        anchors: list = None) -> str:
     """
     The *Extra items* section.
 
@@ -329,7 +353,9 @@ def extras_section_html(stored: list = None, posted=None, *,
     spec = BYP.spec_entries()
     extra = with_make or with_pcs or with_image
     rows_data = []   # (desc, qty, unit, pick, make, pcs, image_id, ref)
+    after_vals = []  # parallel to rows_data: each row's "Print under" line
     if posted is not None:
+        after_vals = list(posted.getlist("xi_after"))
         descs, qtys = posted.getlist("xi_desc"), posted.getlist("xi_qty")
         units, picks = posted.getlist("xi_unit"), posted.getlist("line_product_id")
         makes, pcses = posted.getlist("xi_make"), posted.getlist("xi_pcs")
@@ -344,6 +370,7 @@ def extras_section_html(stored: list = None, posted=None, *,
                                   "nos": noses[n] if n < len(noses) else ""},)
                                 if two_qty else ()))
     else:
+        after_vals = [str(r.get("after_line_id") or "") for r in stored or []]
         for r in stored or []:
             pick = (f"{BYP.SPEC_PREFIX}{r.get('src_spec_id')}:{r.get('src_vidx')}"
                     if r.get("src_spec_id") else "")
@@ -358,13 +385,14 @@ def extras_section_html(stored: list = None, posted=None, *,
         rows_data.append(("", "", "", "", "", "", "", "")
                          + (({"mtr": "", "nos": ""},) if two_qty else ()))
 
-    def _row(d=None):
+    def _row(d=None, after=""):
         d = d or (("", "", "", "", "", "", "", "")
                   + (({"mtr": "", "nos": ""},) if two_qty else ()))
         if not extra:
             return extra_row_html(*d[:4], spec=spec, pfx=pfx, desc_max=desc_max,
                                   ref=d[7] if with_ref else None,
-                                  two=d[8] if two_qty else None)
+                                  two=d[8] if two_qty else None,
+                                  after=after, anchors=anchors)
         img_row = None
         if with_image:
             img_row = {"description": d[0]}
@@ -377,7 +405,8 @@ def extras_section_html(stored: list = None, posted=None, *,
                               make=d[4] if with_make else None, make_max=make_max,
                               pcs=d[5] if with_pcs else None, image_row=img_row)
 
-    rows = "".join(_row(r) for r in rows_data)
+    rows = "".join(_row(r, after_vals[n] if n < len(after_vals) else "")
+                   for n, r in enumerate(rows_data))
     return f"""
     <div class="form-section">
       <div class="section-title">{title}</div>

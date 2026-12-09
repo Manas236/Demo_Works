@@ -704,7 +704,7 @@ def _page(html: str) -> str:
 def list_invoices():
     """Register of every tax invoice issued, newest number first."""
     invoices = STORE["invoices"]
-    rows = sorted(invoices.items(), key=lambda kv: kv[1].get("ref", ""), reverse=True)
+    rows = sorted(invoices.items(), key=lambda kv: DN.ref_sort_key(kv[1].get("ref")), reverse=True)
 
     dash_url = url_for("dashboard.index")
     pi_url   = url_for("proforma.list_proformas")

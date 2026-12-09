@@ -382,7 +382,7 @@ def sheets_of_boq(boq_id: str) -> list:
     rows = [(mid, m) for mid, m in records().items()
             if str(m.get("boq_id") or "") == str(boq_id or "")]
     rows.sort(key=lambda kv: (str(kv[1].get("date") or ""),
-                              str(kv[1].get("ref") or "")), reverse=True)
+                              DN.ref_sort_key(kv[1].get("ref"))), reverse=True)
     return rows
 
 
@@ -415,7 +415,7 @@ def sheets_on_chain(boq_id: str, chain: set = None) -> list:
     rows = [(mid, m) for mid, m in records().items()
             if str(m.get("boq_id") or "") in chain]
     rows.sort(key=lambda kv: (str(kv[1].get("date") or ""),
-                              str(kv[1].get("ref") or "")), reverse=True)
+                              DN.ref_sort_key(kv[1].get("ref"))), reverse=True)
     return rows
 
 
@@ -2214,7 +2214,7 @@ def list_ms():
     """The register — every measurement sheet, newest first."""
     rows = sorted(records().items(),
                   key=lambda kv: (str(kv[1].get("date") or ""),
-                                  str(kv[1].get("ref") or "")), reverse=True)
+                                  DN.ref_sort_key(kv[1].get("ref"))), reverse=True)
 
     body = ""
     for mid, m in rows:
