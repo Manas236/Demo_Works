@@ -8290,6 +8290,94 @@ one automatic.
 >
 > **The gate is not lifted and this is not a precedent.**
 
+> ### ⚠ AUTHORISATION — 8 December 2026 — SESSIONS AFTER STAFF LEFT, THE DC REGISTER ORDER, AN EXTRA UNDER ITS BOQ LINE, A BOQ LINE INSERTED UNDER ANOTHER
+>
+> **A new block, not an amendment.** The **ninety-fifth** occasion, built on
+> top of `1c78cdb` (prod synced to GitHub on 9 December 2026). **Client asks
+> from the 7 December 2026 meeting with Yogesh, no charge.** Context: the
+> client's three office staff (sales/purchase, accounts, HR) left on
+> 7 December 2026; their role logins are being reset for replacements.
+>
+> **A. A password reset signs out every device** (`auth.py`, SESSION STAMP).
+> Before: the cookie names a user id and nothing else, so a reset left every
+> phone that signed in with the old password signed in for up to 12 hours;
+> only deactivation was immediate. Now a user record may carry
+> `session_stamp`, copied into the cookie at sign-in and checked on every
+> request. **Bumped by:** a password changed at `/account` (that device is
+> re-stamped and stays in), a password set at `/users/edit/<id>`,
+> `tools/set_password.py`, and a new **Sign out everywhere** button on
+> `/users/edit/<id>` (`action=signout_all`, password untouched). **Absent on
+> both sides is a match, so the deploy signs nobody out.**
+>
+> **B. "Keep me signed in"** on `/login`: opt-in, **unticked by default**
+> (the office PCs are shared). Ticked: a sliding 30-day session
+> (`REMEMBER_DAYS`). Unticked: the sliding 12 hours it always was, now also
+> enforced server-side (`_idle_expired()` on the cookie's `"t"`), because
+> `app.permanent_session_lifetime` had to become 30 days — Flask uses that
+> one figure as every cookie's signature max-age. `_SessionInterface` sets
+> each cookie's Expires.
+>
+> **C. Login names may end in `@samruddhifire.in`** as well as
+> `@samruddhifirepvtltd.in` (`auth.COMPANY_DOMAINS`). Yogesh asked for the
+> short form; Manas ruled both are allowed. They are login names, not
+> mailboxes: nothing sends mail to a username.
+>
+> **D. The register order** (`docnum.ref_sort_key()`). The client: "serial 10
+> went down and 9 went up". Every register sorted the document number as
+> TEXT; right while every number was zero-padded, wrong since numbers became
+> free-format (17 Nov 2026, §0 seventy-seventh block) — their challan series
+> is bare integers and "9" > "10" as text. Now the tail orders as a number.
+> Applied to the DC register and both DC lists, the PO register and its two
+> other lists, the Tax Invoice, Proforma, Product Inquiry, measurement and
+> work order lists. **Not the BOQ register**: a revision's tail is its
+> revision suffix, and the BOQ series is never free-format. Every minted
+> number is padded, so the order of existing data and every register golden
+> are unchanged.
+>
+> **E. An extra item printed UNDER a BOQ line** (`challan.py`,
+> `extraitems.py`). On a BOQ challan each extra row has **Print under**: "Print
+> at the end" or any priced line of that schedule. Stored as `after_line_id`
+> (a line_id, never an item number). `place_extras()` puts each anchored
+> extra directly below its line; absent is "at the end", which is every
+> challan saved before this block. An extra is still an extra: never on an
+> RA bill, never dispatched against a line.
+>
+> **F. A BOQ line inserted directly under another** (`boq.py`, `_BOQ_JS`
+> `insertBelow()`). A **+ Line below** button on every open line card. The
+> new line is that line's child: `parent_item_no` = its item number and
+> `item_no` the next free letter (10 → 10.a, then 10.b) — exactly what typing
+> "Under item" by hand gives. From a child it is the next sibling (10.a →
+> 10.c when 10.b exists). It goes after the line and its existing children.
+> Saved and printed in array order; no existing number is changed.
+>
+> **No route, permission, role or route classification added. No Phase 3
+> item's state changed. No golden moved.** New stored fields, both optional:
+> `users[*].session_stamp`, a challan extra row's `after_line_id`.
+>
+> **Judgement calls, declared:**
+> 1. **A username rename does NOT sign anyone out** — the rename contract
+>    (ABOUT.md §3 *User*) promises a colleague signed in under the old name
+>    carries on. Nor does a role edit: permissions resolve per request.
+> 2. **Sign out everywhere is not Owner-only**: whoever may reset that
+>    person's password may use it, because a reset does the same and more.
+> 3. **"Print under" is on BOQ challans only** — not a challan raised from a
+>    purchase order (its order lines keep their own layout) and not a no-BOQ
+>    challan (every line is an extra, so row order is the order).
+> 4. **An anchor whose line is unticked on this load prints at the end and is
+>    kept**, so re-ticking the line puts the extra back under it.
+> 5. **A crafted anchor (not a priced line of this schedule) is dropped**, not
+>    refused.
+> 6. **From a child line, insert gives the next free letter**, which may be
+>    after a later sibling's (24.a → 24.c when 24.b exists). Renumbering
+>    24.b would change a number the client's sheet carries.
+> 7. **The BOQ button is styled on the element** so `BOQ_STYLES`, which pinned
+>    pages share, did not change.
+> 8. **The test suite here ran with Werkzeug 3.1.7, the pin.** 3.1.9 fails
+>    four 413 tests on a clean tree (an upstream change), unrelated to this
+>    block.
+>
+> **The gate is not lifted and this is not a precedent.**
+
 The queue lives in [STATE.md](STATE.md). This file feeds it; it is not it.
 
 Phase 3 scope lives in [CLIENT_CHANGES-2.md](CLIENT_CHANGES-2.md). This file is

@@ -67,8 +67,8 @@ auth_bp = Blueprint("auth", __name__)
 # covers a working day without leaving a browser logged in overnight.
 SESSION_HOURS = 12
 
-# "Keep me signed in" (8 December 2026, CLIENT_CHANGES.md §0 block of
-# 8 Dec 2026). The director asked to stay signed in on his phone after Chrome is
+# "Keep me signed in" (8 December 2026, CLIENT_CHANGES.md §0
+# ninety-fifth block). The director asked to stay signed in on his phone after Chrome is
 # closed. OPT-IN, unticked by default, because the office PCs are shared: a
 # ticked box on a shared PC is the next person signed in as you. A ticked
 # session slides like the 12-hour one does, on a 30-day window instead.
@@ -2032,7 +2032,7 @@ def create_user(username: str, display_name: str, password: str,
 COMPANY_DOMAIN = "@samruddhifirepvtltd.in"
 
 # Every address a rename may end in (8 December 2026, CLIENT_CHANGES.md §0
-# block of 8 Dec 2026). The director asked for the short form - his own login
+# ninety-fifth block). The director asked for the short form - his own login
 # as yogesh@samruddhifire.in rather than yogeshbankar@samruddhifirepvtltd.in -
 # and Manas ruled both are allowed. COMPANY_DOMAIN stays the first and is the
 # one the messages use as the example.
@@ -2321,7 +2321,7 @@ def logout_user() -> None:
 
 # =============================================================================
 # SESSION STAMP — a password change signs out every other device
-# (CLIENT_CHANGES.md §0 block of 8 Dec 2026)
+# (CLIENT_CHANGES.md §0 ninety-fifth block)
 # =============================================================================
 #
 # **Why this exists.** The session is a SIGNED COOKIE carrying a user id, and

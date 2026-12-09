@@ -1,6 +1,6 @@
 """
 The session stamp and "Keep me signed in" (8 December 2026,
-CLIENT_CHANGES.md §0 block of 8 Dec 2026).
+CLIENT_CHANGES.md §0 ninety-fifth block).
 
 The client's three office staff left on 7 December 2026. Their role logins are
 being RESET for the people who replace them, not deactivated - and before this
