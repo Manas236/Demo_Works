@@ -1726,6 +1726,10 @@ def create_dc(imported: dict = None):
     # explicitly, so a stale or missing `?boq=` still refuses as it always did.
     if not boq_id and not imported and request.args.get("noboq"):
         return _create_standalone()
+    # The AI draft (9 Dec 2026, §0 ninety-sixth block): a no-BOQ challan's
+    # form, prefilled. Same seam rules — a GET only, nothing saved.
+    if not boq_id and imported and imported.get("noboq"):
+        return _create_standalone(imported)
     # A challan FROM a purchase order (17 Nov 2026, §0 seventy-eighth block):
     # `?po=<id>` raises it, `?frompo=1` chooses the order. Same endpoint and
     # permission (`dc.create`), so no route and no grant moved.
@@ -1762,6 +1766,7 @@ def create_dc(imported: dict = None):
             # quantity; everything else on the schedule is unticked.
             data["_chosen"] = set(imported.get("chosen") or ())
             data["_qty"] = dict(imported.get("qty") or {})
+            _apply_imported_head(data, imported)
             return _entry_form(boq, data,
                                banner_html=imported.get("banner_html") or "")
         return _entry_form(boq, data)
@@ -1847,20 +1852,43 @@ def create_dc(imported: dict = None):
     return redirect(url_for("challan.view_dc", id=cid, msg=msg, type="success"))
 
 
-def _create_standalone():
+# The header fields an `imported` caller may prefill (9 Dec 2026, the AI
+# draft, §0 ninety-sixth block). Exactly `_validate()`'s keys, minus the line
+# payload and the number: a draft never chooses a document number.
+IMPORTED_HEAD_KEYS = ("date", "dispatch_mode", "dispatch_to", "po_no", "po_date",
+                      "consignee_id", "consignee_name", "consignee_addr",
+                      "consignee_phone", "notes", "project_id")
+
+
+def _apply_imported_head(data: dict, imported: dict) -> None:
+    """A GET prefill: named header fields, and the extra-item rows as the
+    repeater's POSTED shape (`imported["extras"]`, a MultiDict)."""
+    for k, v in ((imported or {}).get("data") or {}).items():
+        if k in IMPORTED_HEAD_KEYS and v not in (None, ""):
+            data[k] = str(v)
+    if (imported or {}).get("extras") is not None:
+        data["_xposted"] = imported["extras"]
+
+
+def _create_standalone(imported: dict = None):
     """
     `/dc/create?noboq=1` — a challan with NO BOQ (17 Nov 2026, §0
     seventy-fifth block). The same form, the same consignee, dispatch and
     number rules, and the SAME series; its lines are extra items only, and it
     may name a project. `boq_id` is None, so no revision chain, no
     over-dispatch band and no RA bill ever reaches it.
+
+    `imported` (9 Dec 2026): the AI draft's prefill, a GET only.
     """
     if request.method == "GET":
-        return _entry_form(None, {
+        data = {
             "date": _date.today().isoformat(),
             "dispatch_mode": DEFAULT_DISPATCH_MODE,
             "consignee_name": B.COMPANY_LEGAL or B.COMPANY_NAME,
-        })
+        }
+        _apply_imported_head(data, imported)
+        return _entry_form(None, data,
+                           banner_html=(imported or {}).get("banner_html") or "")
 
     data, error = _validate(request.form)
     link, link_error = project_link_from(request.form)

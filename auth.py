@@ -576,6 +576,14 @@ PERMISSIONS = {
     "admin.users":           ("Create, edit and deactivate users",        "Administration"),
     "admin.roles":           ("Define what a role means",                 "Administration"),
     "admin.access_log":      ("Read the refused-access log",              "Administration"),
+
+    # Ask (9 December 2026, CLIENT_CHANGES.md §0 ninety-sixth block) — the AI
+    # assistant, ai/. `ai.ask` asks questions and has documents DRAFTED (never
+    # saved: the drafted form's own Save, under that document's own permission,
+    # is the only write). `ai.log` is the call log WITH ITS ESTIMATED COST —
+    # the vendor's own figure on a client deployment, so the Owner's alone.
+    "ai.ask":                ("Ask the AI assistant, and have it draft documents", "Assistant"),
+    "ai.log":                ("Read the AI assistant's call log and cost", "Assistant"),
 }
 
 # Display order for the checkbox blocks in the role editor. A group added to
@@ -583,7 +591,7 @@ PERMISSIONS = {
 # the stragglers rather than dropping them.
 GROUP_ORDER = ["General", "BOQ chain", "RA billing", "Money in", "Quotation chain",
                "Buy side", "Dispatch", "Employee costs", "Projects", "Library",
-               "Administration"]
+               "Assistant", "Administration"]
 
 # The Owner tier (B3) is exactly "holds `admin.roles`" — the right to change
 # what a role *means*, which is the right to grant oneself anything.
@@ -976,6 +984,14 @@ ROUTE_PERMISSIONS = {
     "auth.edit_role":             "admin.roles",
     "auth.access_log":            "admin.access_log",
     "settings.edit_settings":     "settings.edit",
+    # Ask (9 December 2026). The POST on /ask writes only the assistant's own
+    # `ai_calls` row, never a business record, so `ai.ask` covers both verbs.
+    # /ask/draft/<id> is a GET that renders a document's create form through
+    # its `imported=` seam; the view ALSO requires that document's create
+    # permission, and the form's Save goes to the document's own route.
+    "ask.ask_page":               "ai.ask",
+    "ask.open_draft":             "ai.ask",
+    "ask.usage_log":              "ai.log",
 
     # ── General ──────────────────────────────────────────────────────────────
     "dashboard.index":            "dashboard.view",
@@ -1704,6 +1720,10 @@ BUILTIN_ROLES = {
             # until ticked — admin tier, `docnum.override`'s precedent.
             "invoice.edit_issued",
             "admin.users", "admin.access_log",
+            # Ask (9 December 2026): the Directors are who the assistant is for
+            # (Manas, 9 Dec 2026: Directors only). `ai.log` is NOT granted — the
+            # cost log is the Owner's alone.
+            "ai.ask",
         ])),
     ),
     "operation-head": (

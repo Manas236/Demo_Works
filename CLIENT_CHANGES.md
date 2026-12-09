@@ -8378,6 +8378,62 @@ one automatic.
 >
 > **The gate is not lifted and this is not a precedent.**
 
+> ### ⚠ AUTHORISATION — 9 December 2026 — THE AI ASSISTANT ON SF: DRAFTED DOCUMENTS, A MARATHI MICROPHONE, QUESTIONS
+>
+> **A new block, not an amendment.** The **ninety-sixth** occasion, on top of
+> the ninety-fifth. **Manas Gawde's decision, from the 7 December 2026 meeting
+> with Yogesh; pricing to be decided after real usage is measured.** Context:
+> the client's office staff left on 7 December 2026; the Director raises
+> documents himself and speaks Marathi.
+>
+> **Built.** The Sample repo's assistant (`feature/ai-assistant`, 8 December
+> 2026) ported to SF's own functions, plus: documents DRAFTED from one request
+> — delivery challan (BOQ or no BOQ, extras with *Print under*), product
+> inquiry, purchase order, expense — opened as the document's own create form,
+> prefilled; per-document briefs `ai/docs/*.md`; a microphone using the
+> browser's own speech recognition, Marathi first; the cost log in rupees with
+> a warning. ABOUT.md §2q has the design.
+>
+> **Manas's rulings (9 December 2026):** all document types in scope, bills
+> next; voice by the browser's free recogniser first, a paid Marathi service
+> only if it mishears; **the ₹500 monthly figure WARNS and keeps running**;
+> the assistant is for the **Directors only** (`ai.ask`), the cost log for the
+> Owner (`ai.log`).
+>
+> **Two permissions minted** (`ai.ask`, `ai.log`, group "Assistant"), three
+> routes classified (`ask.ask_page`, `ask.open_draft` under `ai.ask`;
+> `ask.usage_log` under `ai.log`), one collection (`ai_calls`).
+> `docs/ACCESS_MATRIX.md` regenerated: 93 → 95 permissions, 230 → 233
+> endpoints. Off unless `AI_ENABLED`: with it off the rail draws no link and
+> every page golden is byte-identical. **No golden moved. No Phase 3 item's
+> state changed.**
+>
+> **Before switching it on (prod):** `python tools/reconcile_role_permissions.py
+> --only ai. --write` (a permission minted later never reaches a stored role on
+> its own), then `.env`: `AI_ENABLED=true`, `AI_PROVIDER=anthropic`,
+> `AI_TIER=paid`, `ANTHROPIC_API_KEY`.
+>
+> **Judgement calls, declared:**
+> 1. **The AI never saves**, and opens the form through the existing
+>    `imported=` seams rather than a new save path, so no document rule can be
+>    bypassed by it.
+> 2. **A draft that fails validation twice is refused**, not opened half-filled.
+> 3. **The BOQ "Set this up with AI" panel was NOT ported** in this pass (SF's
+>    importer differs); the question tools for stores were dropped.
+> 4. **A daily cap of 200 requests stays** as a runaway guard, far above any
+>    real day; Manas's "keep running" is about the monthly money figure.
+> 5. **"PI" means Product Inquiry** in the briefs, per Manas's 17 Nov 2026
+>    correction; the proforma brief says to ask when unclear.
+> 6. **Existing tests amended, each with its reason beside it:**
+>    `test_hardening.py` (`ai_calls` is transactional),
+>    `test_nav_reachability.py` (the rail link exists only while on),
+>    `test_permission_reachability.py` (`ai.log` Owner-only by design),
+>    `test_registers.py` (`ask` takes the register pattern deliberately),
+>    `test_scan_paise_coverage.py` (`ai_calls` holds no document money),
+>    `test_entity_fallbacks.py` (`/ask/draft/<id>` needs a model-made row).
+>
+> **The gate is not lifted and this is not a precedent.**
+
 The queue lives in [STATE.md](STATE.md). This file feeds it; it is not it.
 
 Phase 3 scope lives in [CLIENT_CHANGES-2.md](CLIENT_CHANGES-2.md). This file is

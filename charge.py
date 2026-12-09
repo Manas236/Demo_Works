@@ -287,7 +287,7 @@ def _attachment_warning(charge_id: str) -> str:
 
 
 def _form(data: dict, error: str, action: str, submit_label: str,
-          draft: str = "") -> str:
+          draft: str = "", banner_html: str = "") -> str:
     proj_options = '<option value="">General (No Project)</option>'
     for pid, p in sorted(STORE.get("projects", {}).items(), key=lambda kv: kv[1].get("name", "")):
         sel = " selected" if pid == data.get("project_id") else ""
@@ -305,7 +305,7 @@ def _form(data: dict, error: str, action: str, submit_label: str,
     <h1>Charge <span>Entry</span></h1>
     <a href="{url_for('charge.list_charges')}" class="btn btn-ghost">&#8592; Back</a>
   </div>
-  {_alert(error)}
+  {_alert(error)}{banner_html}
   <!-- ⚠ enctype is load-bearing. Without it the browser posts the FILENAME as
        an ordinary string, `request.files` is empty, and a compulsory
        attachment looks exactly like an operator who attached nothing.
@@ -354,12 +354,27 @@ def _form(data: dict, error: str, action: str, submit_label: str,
   </form>{draft}
     """)
 
+# The fields an `imported` caller may prefill on a GET (9 Dec 2026, the AI
+# draft, §0 ninety-sixth block). The attachment can never be prefilled: B8
+# makes it compulsory and a browser will not take a file from a server.
+IMPORTED_KEYS = ("date", "project_id", "person", "head", "description",
+                 "taxable_amount", "gst_rate", "notes")
+
+
 @charge_bp.route("/new", methods=["GET", "POST"])
-def new_charge():
+def new_charge(imported: dict = None):
+    """`imported` (9 Dec 2026): the AI draft's prefill. Flask never passes it
+    and the POST never reads it; nothing is saved until this form's Save."""
     import datetime
     today = datetime.date.today().isoformat()
     data = {"date": today}
     error = ""
+    banner = ""
+    if imported and request.method == "GET":
+        for k, v in (imported.get("data") or {}).items():
+            if k in IMPORTED_KEYS and v not in (None, ""):
+                data[k] = str(v)
+        banner = imported.get("banner_html") or ""
     # A Resume (formdraft.py, §0 sixty-fourth block, Part 4) only REDRAWS:
     # nothing is checked, nothing is saved.
     resuming = request.method == "POST" and FD.is_resume(request.form)
@@ -432,7 +447,8 @@ def new_charge():
             return redirect(url_for("charge.list_charges", msg="Charge saved.", type="success"))
             
     return _form(data, error, action=url_for("charge.new_charge"), submit_label="Save Charge",
-                 draft=FD.script('form[action$="/charge/new"]', "charge", resumed=resuming))
+                 draft=FD.script('form[action$="/charge/new"]', "charge", resumed=resuming),
+                 banner_html=banner)
 
 @charge_bp.route("/edit/<id>", methods=["GET", "POST"])
 def edit_charge(id: str):

@@ -81,6 +81,8 @@ COLLECTIONS = ("products", "quotations", "proformas", "invoices", "purchases", "
                # The payslip (29 Oct 2026, CLIENT_CHANGES.md §0 fifty-fifth block).
                "pay_entries", "payslips", "pay_imports",
                "boq_imports", "wo_imports", "import_layouts",
+               # The AI assistant's own log (9 Dec 2026, §0 ninety-sixth block).
+               "ai_calls",
                "doc_imports", "doc_import_layouts",
                # One named picture offered for one item (29 Oct 2026, §0
                # fifty-ninth block, B2). Metadata only — the JPEG is on
@@ -278,6 +280,7 @@ LABELS = {
     "pay_imports": "attendance workbook imports",
     "attachments": "attached documents",
     "boq_imports": "Excel imports in progress",
+    "ai_calls":   "the AI assistant's request log",
     "wo_imports": "work-order Excel imports in progress",
     "import_layouts": "remembered Excel layouts",
     "doc_imports": "Excel imports in progress (other documents)",

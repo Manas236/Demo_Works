@@ -426,6 +426,7 @@ Consequences you must respect when editing:
 | [specpick.py](specpick.py) | 580 | **The spec-library picker for a quotation** (12 September 2026) — the embed, the POST rebuild, the GST guard and the eight page seams `quotation.create_quotation()` fills while the catalogue is hidden. A **leaf**: imports `store` and `pipeline` at module level and `spec.ensure_demo_specs` inside `ensure_seeded()` only; never imports `quotation.py` back (the quantity formatter is passed in), and never reads the switch — `quotation.py` decides, this module answers what a library pick is. ⚠ **SUPPLY ONLY**: no installation leg on a quotation, a posted `leg` other than `supply` is refused by line, the GST guard compares `supply_gst_rate` only. Measured on the seed: 5 of 56 clauses carry a blank `supply_hsn`, 22 have no supply rate on any variant (36 of 86 variants) — every one is still offered, with an empty price box. |
 | [buypick.py](buypick.py) | 459 | **The purchase order's item picker** (31 October 2026, CLIENT_CHANGES.md §0 sixtieth block) — the Specification library (while the catalogue is hidden) and the BOQ items (always) as `<optgroup>`s on `/purchase/create`'s rows, the cost-rate and make prefills (the search box script it carried until 1 December 2026 is now `itemfind.py`), and `resolve()`, which re-reads a pick's identity at POST. A **leaf**: `store` + `pipeline` at module level, `spec` and `boq` in function bodies only. §5 `/purchase`, *The item picker*; §7 gap 38. |
 | [extraitems.py](extraitems.py) | 332 | **Extra items on a document, and the optional project link** (17 November 2026, CLIENT_CHANGES.md §0 seventy-sixth block) — the repeater lifted out of `challan.py` at its second consumer, the Product Inquiry (`po_draft.py` may not import `challan.py`). `parse_extras()`, `extras_section_html()`, `extra_row_html()`, `is_extra()`, `project_link_from()`, `project_select_html()`. Defaults are the challan's own strings (its pages are byte-identical); the inquiry adds Make, Pcs and a picture by flag. A **leaf**: `store`, `pipeline`, `buypick`, `units`, `lineimage`. §5 `/po`, `/dc`. |
+| [ask.py](ask.py) + [ai/](ai/) | ~2,700 | **The AI assistant** (9 December 2026, CLIENT_CHANGES.md §0 ninety-sixth block, ported from the Sample repo's 8 December build): questions about the business data, and **documents DRAFTED from one spoken or typed request** — a delivery challan, product inquiry, purchase order or expense — opened as that document's own create form, prefilled, **never saved by the AI**. Directors only (`ai.ask`); the cost log is the Owner's (`ai.log`). Off unless `AI_ENABLED`. Writes only `ai_calls`. §2q. |
 | [itemfind.py](itemfind.py) | 556 | **Type-to-search on every material / item picker** (1 December 2026, CLIENT_CHANGES.md §0 ninety-fourth block) — a progressive enhancement of `<select data-find="item">`: the select stays named and posting, a text box takes its place, one shared floating panel filters its options live. Also the matcher the boqpick line FILTER uses. CSS + JS as plain strings, `assets()` once per page. A **leaf that imports nothing at all**; never on a print route. §2p. |
 | [dcpo.py](dcpo.py) | 147 | **A delivery challan raised FROM a purchase order — the shared reads** (17 November 2026, CLIENT_CHANGES.md §0 seventy-eighth block). `lines_of(po)` keys every order line (`L:<line_id>` for a line on the order's BOQ, `I:<n>` for another priced line, `X:<n>` for an extra line); `dispatched_by_key()` / `remaining_by_key()` SUM `qty` per `po_key` over the challans whose `source_po_id` is the order — derived, never stored. A **leaf** (`store` only) because `challan.py` and `purchase.py` both need it and may not import each other. §5 `/dc`. |
 | [dcqty.py](dcqty.py) | 145 | **The delivery challan's Qty (Mtr) and Qty (Nos)** (17 November 2026, CLIENT_CHANGES.md §0 eighty-second block). `unit_class()` (mtr / nos / other); `cols()` — how a line PRINTS, a line without `qty_mtr`/`qty_nos` read by its unit, the Unit column naming the second column's unit ("Nos" unless other); `billing_qty()` — the line's OWN unit, the one figure RA-from-DC, `dcpo`, over-dispatch and `pnl` count; `parse_pair()` / `stamp()` / `replay()` for the forms. A **leaf** (`pipeline`). |
@@ -2539,6 +2540,69 @@ equivalence over every status value rather than leaving it to a comment.
   meaning "alone".
 
 ---
+
+### 2q. `ai/` + `ask.py` — the AI assistant: questions, DRAFTED documents, a Marathi microphone (9 December 2026)
+
+CLIENT_CHANGES.md §0 ninety-sixth block. SF's three office staff left on
+7 December 2026 and the Director raises documents himself, mostly speaking
+Marathi. Ported from the Sample repo (`feature/ai-assistant`, 8 December 2026);
+the question half is that build on SF's own functions (`pnl.project_pnl`,
+`ra.status_of`, `ra.outstanding_of`, `boq.superseded_ids`, `attendance.cost_of`),
+the stores area dropped (SF has no Stores module).
+
+**One request, two paths** (`ai.agent.handle()`):
+
+* **A DRAFT** when `ai.router.draft_kind()` finds a document word AND a
+  make-word — English, Hinglish, roman Marathi and **Devanagari**, because
+  Chrome's Marathi recognition writes Devanagari, English trade words included
+  ("डीसी", "पीओ"). Kinds: `dc`, `inquiry`, `po`, `expense`. The model gets
+  `ai/docs/<kind>.md` ONLY (how SF makes that document — fields, sources,
+  what SF has told us) plus read-only lookups (`find_boq`, `boq_lines`,
+  `find_party`, `find_project`, `find_item`, `charge_heads`) and one
+  `submit_<kind>` tool. `ai.drafts.validate()` checks every id against
+  STORE and every number; a failure goes back ONCE to `AI_MODEL_STRONG` with
+  the problems listed, a second failure is shown to the user. The validated
+  draft is kept on its `ai_calls` row as the `imported` dict
+  (`ai.drafts.imported_of()`), and `GET /ask/draft/<id>` renders the
+  document's own create form through its `imported=` seam.
+* **A QUESTION** otherwise: the Sample build unchanged in shape — keyword
+  router, one area brief (`ai/context/*.md`), read-only tools, the grounding
+  check, the table fallback.
+
+⚠ **The AI never saves a document.** No POST, no number minted, no business
+  record written. The form it fills posts to the document's own create route,
+  where every rule runs on a PERSON'S Save. `tests/test_ai_assistant.py` counts
+  the four collections before and after every draft.
+⚠ **The seams it uses.** `challan.create_dc`, `po_draft.create_po` (and both
+  `_create_standalone()`s, reached with `imported["noboq"]`) gained header
+  prefill (`IMPORTED_HEAD_KEYS`, `_apply_imported_head()`) and extra-item rows
+  as the repeater's posted shape; `purchase.create_purchase`'s `_v()` reads
+  `imported["data"]` on a GET; `charge.new_charge` gained an `imported=` seam
+  of its own (`IMPORTED_KEYS`, never the attachment — B8 keeps it compulsory).
+  Each is a GET only; Flask never passes `imported` and the POST never reads it.
+⚠ **`/ask/draft/<id>` checks two things beyond `ai.ask`:** the row is the
+  caller's own, and the caller holds the document's create permission.
+⚠ **Bills (proforma, tax invoice, RA) are NOT drafted** in this version; a
+  request to make one is told so (`router.asks_for_bill()`). Their briefs
+  (`ai/docs/proforma.md`, `tax_invoice.md`, `ra.md`) are written for the next pass.
+⚠ **Drift test:** every field a draft schema has must be named in its brief,
+  and every lookup a brief names must exist.
+
+**The microphone** (`ask.MIC_SCRIPT`): the browser's own SpeechRecognition,
+Marathi first (`mr-IN`, then `hi-IN`, `en-IN`). The words land IN THE BOX and
+nothing is sent until Send, so a misheard word is fixed first. No audio reaches
+this server or the model provider; the recogniser is the browser's (Google's in
+Chrome). Where it is missing (Firefox) the button is not drawn, and the phone
+keyboard's own mic does the same job.
+
+**Cost** (Manas, 9 December 2026: **warn, keep running**): every request logs
+tokens and an ESTIMATED cost (`ai/pricing.py`; Haiku 5.5 $0.10 / $0.50 per 1M
+tokens for prompts up to 100K, Sonnet 5.5 $2 / $10). `AI_MONTHLY_INR_WARN`
+(default 500, at `AI_USD_INR`, default 88) raises a banner for the Owner on
+`/ask` and on `/ask/log` and blocks nothing. `AI_MONTHLY_USD_CAP` is a hard
+stop only when set (default none). `AI_DAILY_CALL_CAP` (default 200) is a
+runaway guard. A FREE tier is refused unless the box is a demo, because free
+tiers may train on what is sent to them.
 
 ## 3. Data model
 

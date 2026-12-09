@@ -2690,9 +2690,15 @@ def create_purchase(imported: dict = None):
     banner_html = (imported or {}).get("banner_html") or ""
 
     # ── Field values: the user's own input on a failed POST, else default ──
+    # The AI draft (9 Dec 2026, §0 ninety-sixth block) may name the header
+    # on a GET, through the same seam; a named value wins over the default.
+    head = (imported or {}).get("data") or {}
+
     def _v(name: str, fallback: str = "") -> str:
         if request.method == "POST":
             return (f.get(name) or "").strip()
+        if head.get(name) not in (None, ""):
+            return str(head[name]).strip()
         return str(fallback or "").strip()
 
     v_date   = _v("date", _today())

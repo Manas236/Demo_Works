@@ -930,6 +930,8 @@ ICONS.update({
     # Money received: a banknote with a rupee mark, not another sheet of paper.
     "receipt": """<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></svg>""",
     # Goods leaving the yard: a truck.
+    # Ask (9 Dec 2026): a speech bubble with a question mark.
+    "ask": """<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/><path d="M9.5 10a2.5 2.5 0 0 1 4.9.6c0 1.6-2.4 2-2.4 3.4"/><path d="M12 17h.01"/></svg>""",
     "challan": """<svg viewBox="0 0 24 24"><path d="M1 3h13v13H1z"/><path d="M14 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>""",
     # What was found on site: a ruler.
     "measurement": """<svg viewBox="0 0 24 24"><path d="M2 17 17 2l5 5L7 22z"/><path d="m7.5 11.5 2 2M11 8l2 2M14.5 4.5l2 2"/></svg>""",
@@ -1228,6 +1230,14 @@ def _rail() -> str:
 
     body = _rail_link(url_for("dashboard.index"), "dashboard", "Dashboard",
                       at_dashboard)
+    # Ask (9 December 2026): drawn only while the assistant is switched on, so
+    # a deployment without it — and every page golden — is byte-identical.
+    # `ai.config` is a leaf that imports only `os`.
+    from ai import config as AIC
+    if AIC.enabled() and auth.can_reach("ask.ask_page"):
+        body += "\n    " + _rail_link(
+            url_for("ask.ask_page"), "ask", "Ask AI",
+            has_request_context() and (request.endpoint or "").startswith("ask."))
     for g in GROUPS:
         links = ""
         for r in registers_in(g.key):

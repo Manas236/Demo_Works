@@ -51,6 +51,11 @@ import auth
 # orphan gets parked here and forgotten.
 # ─────────────────────────────────────────────────────────────────────────────
 OWNER_ONLY_BY_DESIGN = {
+    "ai.log":
+        "The AI assistant's call log carries its ESTIMATED COST, which is the "
+        "vendor's own figure on a client deployment (9 Dec 2026, §0 "
+        "ninety-sixth block). The Directors use the assistant (`ai.ask`); only "
+        "the Owner reads what it costs.",
     "admin.roles":
         "CLIENT_CHANGES-2.md B3 splits Owner from Admin on exactly this "
         "permission: a Director administers users but cannot alter role "

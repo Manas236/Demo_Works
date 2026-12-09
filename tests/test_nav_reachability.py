@@ -286,6 +286,13 @@ def test_the_print_rule_is_stated_once_and_in_one_place():
 # says "somebody looked and this one genuinely should not be on a menu".
 
 UNLINKED_ON_PURPOSE = {
+    # The AI assistant (9 Dec 2026, §0 ninety-sixth block). Its rail link is
+    # drawn ONLY while AI_ENABLED is on, so every page golden is byte-identical
+    # with it off — and the suite runs with it off. `open_draft` is reached
+    # from an answer on /ask, never a menu; `usage_log` from a link on /ask.
+    "ask.ask_page":   "rail link drawn only while AI_ENABLED is on",
+    "ask.open_draft": "reached from a drafted answer on /ask, never a menu",
+    "ask.usage_log":  "linked from /ask for the Owner",
     # Pre-session and session pages. `/login` and `/setup` are where you arrive
     # with no nav at all (`auth._standalone()`); `/logout` and `/account` hang
     # off the user chip, which is `tests/test_nav_user_chip.py`'s business.

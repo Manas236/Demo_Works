@@ -1433,6 +1433,10 @@ def create_po(imported: dict = None):
     # explicitly, so a stale or missing `?boq=` still refuses as it always did.
     if not boq_id and not imported and request.args.get("noboq"):
         return _create_standalone()
+    # The AI draft (9 Dec 2026, §0 ninety-sixth block): a no-BOQ inquiry's
+    # form, prefilled. A GET only; nothing saved.
+    if not boq_id and imported and imported.get("noboq"):
+        return _create_standalone(imported)
     boq = (STORE.get("boqs") or {}).get(boq_id)
     if not boq:
         return redirect(url_for("boq.list_boqs",
@@ -1449,12 +1453,13 @@ def create_po(imported: dict = None):
 
     if request.method == "GET":
         if imported:
-            return _entry_form(boq, {"date": _date.today().isoformat(),
-                                     "_chosen": set(imported.get("chosen") or ()),
-                                     "_qty": dict(imported.get("qty") or {}),
-                                     "_pcs": dict(imported.get("pcs") or {}),
-                                     "_make": dict(imported.get("make") or {})},
-                               banner_html=imported.get("banner_html") or "")
+            data = {"date": _date.today().isoformat(),
+                    "_chosen": set(imported.get("chosen") or ()),
+                    "_qty": dict(imported.get("qty") or {}),
+                    "_pcs": dict(imported.get("pcs") or {}),
+                    "_make": dict(imported.get("make") or {})}
+            _apply_imported_head(data, imported)
+            return _entry_form(boq, data, banner_html=imported.get("banner_html") or "")
         return _entry_form(boq, {"date": _date.today().isoformat()})
 
     data, error = _validate(request.form, boq)
@@ -1553,15 +1558,34 @@ def create_po(imported: dict = None):
                             msg=f"{DOC_NAME} raised.", type="success"))
 
 
-def _create_standalone():
+# The header fields an `imported` caller may prefill (9 Dec 2026, the AI
+# draft): `_validate()`'s keys minus the line payload; never the number.
+IMPORTED_HEAD_KEYS = ("date", "notes", "delivery_to", "vendor_id", "vendor_name",
+                      "vendor_addr", "vendor_gstin", "project_id")
+
+
+def _apply_imported_head(data: dict, imported: dict) -> None:
+    for k, v in ((imported or {}).get("data") or {}).items():
+        if k in IMPORTED_HEAD_KEYS and v not in (None, ""):
+            data[k] = str(v)
+    if (imported or {}).get("extras") is not None:
+        data["_xposted"] = imported["extras"]
+
+
+def _create_standalone(imported: dict = None):
     """
     `/po/create?noboq=1` — a Product Inquiry with NO BOQ (17 Nov 2026, §0
     seventy-sixth block). The same form, the same supplier picker and free
     text, the same number rules and the SAME `SF/DPO` series and counter; its
     lines are extra items only, and it may name a project. `boq_id` is None.
+
+    `imported` (9 Dec 2026): the AI draft's prefill, a GET only.
     """
     if request.method == "GET":
-        return _entry_form(None, {"date": _date.today().isoformat()})
+        data = {"date": _date.today().isoformat()}
+        _apply_imported_head(data, imported)
+        return _entry_form(None, data,
+                           banner_html=(imported or {}).get("banner_html") or "")
 
     data, error = _validate(request.form, {})
     link, link_error = EX.project_link_from(request.form)

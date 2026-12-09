@@ -143,6 +143,10 @@ def test_every_reference_collection_has_a_seeder(client):
                      # reason: a trace of somebody uploading THEIR OWN sheet.
                      "wo_imports",
                      "doc_imports", "doc_import_layouts",
+                     # `ai_calls` (9 Dec 2026, §0 ninety-sixth block): the AI
+                     # assistant's request log. A seeded row is a question
+                     # nobody asked, at a cost nobody paid.
+                     "ai_calls",
                      # The payslip (29 Oct 2026, §0 fifty-fifth block). A seeded
                      # pay entry is an advance or a loan nobody gave; a seeded
                      # slip is pay nobody earned; a seeded import is an upload

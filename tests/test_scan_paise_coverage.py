@@ -23,6 +23,7 @@ NOT_MONEY = {
     "wo_imports": "staged cell values",
     "import_layouts": "a column mapping",
     "doc_imports": "staged cell values",
+    "ai_calls": "the AI log: words, a draft form's prefill, tokens and an estimated USD cost - no document's money",
     "doc_import_layouts": "a column mapping",
     "line_image_library": "a picture id and a name",
     "addresses": "an address book",

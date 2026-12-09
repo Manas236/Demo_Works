@@ -56,6 +56,12 @@ BROKEN = "&amp;" + "mdash;"
 # ── Rules that are deliberately not fetched ────────────────────────────────
 
 SKIP = {
+    # The AI draft (9 Dec 2026, §0 ninety-sixth block): the id is an `ai_calls`
+    # row holding a model's draft, which no fixture can mint without a model.
+    # It renders a document's OWN create form through its `imported=` seam,
+    # and those forms are swept here on their own routes.
+    # tests/test_ai_assistant.py renders it with a scripted draft.
+    "/ask/draft/<id>": "needs a model-made draft; covered by test_ai_assistant.py",
     # ⚠ `/spec/delete`, `/product/delete` and `/address/delete` used to sit here,
     # skipped because a GET to any of them destroyed the record the rest of the
     # sweep was about to render. All three are now GET-confirms with POST
